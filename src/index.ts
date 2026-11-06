@@ -7,6 +7,7 @@ import { EmailPoller } from './email/poller.js';
 import { parseEmail } from './email/parser.js';
 import { isSchoolEmail, isBlockedSubject } from './email/filter.js';
 import { extractFromEmail } from './extraction/extractor.js';
+import { findDuplicate } from './extraction/dedup.js';
 import { createCalendarEvent, createActionItemReminder } from './calendar/service.js';
 import { checkAndSendReminders } from './reminders/scheduler.js';
 import { sendNotification } from './reminders/telegram.js';
@@ -135,7 +136,7 @@ export async function processEmails(
       // Create calendar events (with cross-email dedup)
       for (const event of extraction.events) {
         try {
-          const duplicate = stateManager.findDuplicateEvent(event.title, event.startDate);
+          const duplicate = await findDuplicate(event, stateManager.getEventsOnDate(event.startDate));
           if (duplicate) {
             logger.info(
               { title: event.title, startDate: event.startDate, existingEventId: duplicate.id },
@@ -163,7 +164,7 @@ export async function processEmails(
       // Create action item reminders on calendar (with cross-email dedup)
       for (const item of extraction.actionItems) {
         try {
-          const duplicate = stateManager.findDuplicateActionItem(item.title, item.deadline);
+          const duplicate = await findDuplicate(item, stateManager.getActionItemsOnDate(item.deadline));
           if (duplicate) {
             logger.info(
               { title: item.title, deadline: item.deadline, existingActionItemId: duplicate.id },

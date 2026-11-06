@@ -84,7 +84,13 @@ SQLite (WAL mode, `better-sqlite3`) tracks four tables:
 | `action_items` | Extracted deadlines + their Google Calendar IDs |
 | `sent_reminders` | Tracks which reminders have been sent |
 
-Cross-email deduplication runs at save time — the same event title + date from different emails won't create duplicates.
+Cross-email deduplication runs at save time. Schools re-announce the same event across
+newsletters and reminder emails, reworded each time, so matching is on meaning rather than
+exact wording: candidates are narrowed to the same calendar day, compared by title
+(punctuation- and spacing-insensitive, plus one title's identifying words being contained in
+the other), and only same-day candidates whose wording diverges entirely are escalated to
+Claude for an identity judgement. A failed duplicate check is treated as "not a duplicate" —
+a dropped event is worse than a duplicated one.
 
 ### Calendar Integration
 
