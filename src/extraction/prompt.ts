@@ -1,7 +1,19 @@
 import { formatInTimeZone } from 'date-fns-tz';
 import type { ParsedEmail } from '../types.js';
 
-export function buildSystemPrompt(childGrade: string): string {
+/**
+ * `learnedRules` are corrections the parent has taught via Telegram replies. They are
+ * appended last so they take precedence over the general rules above — a standing
+ * correction should win over a default heuristic.
+ */
+export function buildSystemPrompt(childGrade: string, learnedRules: string[] = []): string {
+  const learned = learnedRules.length > 0
+    ? `
+
+**Corrections from the parent — these override the rules above:**
+${learnedRules.map((rule) => `- ${rule}`).join('\n')}`
+    : '';
+
   return `You are an expert at extracting calendar events and action items from school emails.
 
 Your job is to analyze emails from schools, teachers, and school administrators to identify:
@@ -34,7 +46,7 @@ Skip events that are clearly targeted at other grades (e.g., "kindergarten field
 - Set priority: "high" for required items with deadlines, "medium" for important but flexible, "low" for optional
 - If the email contains no relevant events or action items, return empty arrays
 - Keep titles concise but specific (include the school/class name if relevant)
-- For the summary, write one sentence a busy parent can quickly scan`;
+- For the summary, write one sentence a busy parent can quickly scan${learned}`;
 }
 
 export function buildUserPrompt(email: ParsedEmail, timezone: string): string {

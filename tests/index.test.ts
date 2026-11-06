@@ -89,6 +89,7 @@ function makeStateManager(overrides: Record<string, unknown> = {}): StateManager
     updateActionItemCalendarId: vi.fn(),
     getEventsOnDate: vi.fn().mockReturnValue([]),
     getActionItemsOnDate: vi.fn().mockReturnValue([]),
+    getExtractionRules: vi.fn().mockReturnValue([]),
     ...overrides,
   } as unknown as StateManager;
 }
@@ -168,7 +169,7 @@ describe('processEmails', () => {
 
     expect(mockParseEmail).toHaveBeenCalled();
     expect(mockIsSchoolEmail).toHaveBeenCalledWith(parsedEmail);
-    expect(mockExtractFromEmail).toHaveBeenCalledWith(parsedEmail);
+    expect(mockExtractFromEmail).toHaveBeenCalledWith(parsedEmail, []);
     expect(sm.saveProcessedEmail).toHaveBeenCalledWith(expect.objectContaining({
       messageId: 'msg-1',
       status: 'success',
@@ -308,6 +309,23 @@ describe('processEmails', () => {
 
     expect(sm.saveActionItem).toHaveBeenCalled();
     expect(sm.updateActionItemCalendarId).not.toHaveBeenCalled();
+  });
+
+  it('feeds learned extraction rules into the extractor', async () => {
+    const poller = makePoller({ fetchUnseen: vi.fn().mockResolvedValue([rawEmail]) });
+    const sm = makeStateManager({
+      getExtractionRules: vi.fn().mockReturnValue(['Skip grade 7 events']),
+    });
+
+    mockParseEmail.mockResolvedValue(parsedEmail);
+    mockIsSchoolEmail.mockReturnValue(true);
+    mockExtractFromEmail.mockResolvedValue(extraction);
+    mockCreateCalendarEvent.mockResolvedValue('cal-id-1');
+    mockCreateActionItemReminder.mockResolvedValue('cal-id-2');
+
+    await processEmails(poller, sm);
+
+    expect(mockExtractFromEmail).toHaveBeenCalledWith(parsedEmail, ['Skip grade 7 events']);
   });
 
   it('skips duplicate events', async () => {

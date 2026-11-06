@@ -184,6 +184,240 @@ describe('StateManager', () => {
     });
   });
 
+  describe('Telegram feedback', () => {
+    beforeEach(() => {
+      manager.saveProcessedEmail({
+        messageId: 'email-1',
+        from: 'teacher@school.org',
+        subject: 'Events',
+        processedAt: new Date().toISOString(),
+        status: 'success',
+        errorMessage: null,
+        eventCount: 1,
+        actionItemCount: 1,
+      });
+    });
+
+    function saveEvent(title = 'Grade 7 Volleyball', startDate = '2025-04-15T17:00:00') {
+      return manager.saveEvent({
+        title,
+        description: 'Game',
+        startDate,
+        endDate: null,
+        allDay: false,
+        location: null,
+        sourceEmailId: 'email-1',
+      });
+    }
+
+    function saveActionItem(title = 'Return permission slip', deadline = '2025-04-15T00:00:00') {
+      return manager.saveActionItem({
+        title,
+        description: 'Sign it',
+        deadline,
+        priority: 'high',
+        sourceEmailId: 'email-1',
+      });
+    }
+
+    describe('getAppState / setAppState', () => {
+      it('returns null for a key that was never set', () => {
+        expect(manager.getAppState('telegram_update_offset')).toBeNull();
+      });
+
+      it('round-trips a value and overwrites it in place', () => {
+        manager.setAppState('telegram_update_offset', '10');
+        expect(manager.getAppState('telegram_update_offset')).toBe('10');
+
+        manager.setAppState('telegram_update_offset', '11');
+        expect(manager.getAppState('telegram_update_offset')).toBe('11');
+      });
+    });
+
+    describe('findFeedbackTarget', () => {
+      it('resolves a sent reminder message id back to its event', () => {
+        const event = saveEvent();
+        manager.saveReminder(event.id, null, 'morning_of', '387');
+
+        expect(manager.findFeedbackTarget('387')).toEqual({
+          kind: 'event',
+          id: event.id,
+          title: 'Grade 7 Volleyball',
+          date: '2025-04-15T17:00:00',
+          calendarEventId: null,
+        });
+      });
+
+      it('resolves a reminder message id back to its action item', () => {
+        const item = saveActionItem();
+        manager.updateActionItemCalendarId(item.id, 'cal-9');
+        manager.saveReminder(null, item.id, 'deadline_today', '400');
+
+        expect(manager.findFeedbackTarget('400')).toEqual({
+          kind: 'action_item',
+          id: item.id,
+          title: 'Return permission slip',
+          date: '2025-04-15T00:00:00',
+          calendarEventId: 'cal-9',
+        });
+      });
+
+      // Each reminder of an item gets its own Telegram message, so replying to any of
+      // them has to resolve to the same item.
+      it('resolves every reminder of the same event to that event', () => {
+        const event = saveEvent();
+        manager.saveReminder(event.id, null, 'morning_of', '386');
+        manager.saveReminder(event.id, null, 'fifteen_min_before', '387');
+
+        expect(manager.findFeedbackTarget('386')?.id).toBe(event.id);
+        expect(manager.findFeedbackTarget('387')?.id).toBe(event.id);
+      });
+
+      it('returns null for a message kid-cal never sent', () => {
+        expect(manager.findFeedbackTarget('99999')).toBeNull();
+      });
+    });
+
+    describe('dismiss', () => {
+      it('suppresses a dismissed event from morning-of reminders', () => {
+        const today = formatInTimeZone(new Date(), 'America/New_York', 'yyyy-MM-dd');
+        const event = saveEvent('Dismiss me', `${today}T09:00:00`);
+
+        expect(manager.getDueReminders(new Date(), 'America/New_York')
+          .some((r) => r.itemId === event.id)).toBe(true);
+
+        manager.dismiss('event', event.id);
+
+        expect(manager.getDueReminders(new Date(), 'America/New_York')
+          .some((r) => r.itemId === event.id)).toBe(false);
+        expect(manager.isDismissed('event', event.id)).toBe(true);
+      });
+
+      it('suppresses a dismissed event from the fifteen-minute alert', () => {
+        const now = new Date();
+        const soon = new Date(now.getTime() + 10 * 60 * 1000);
+        const event = saveEvent('Starting soon', toLocalISO(soon));
+
+        manager.dismiss('event', event.id);
+
+        const due = manager.getDueReminders(now, Intl.DateTimeFormat().resolvedOptions().timeZone);
+        expect(due.some((r) => r.itemId === event.id)).toBe(false);
+      });
+
+      it('suppresses a dismissed action item from deadline reminders', () => {
+        const today = formatInTimeZone(new Date(), 'America/New_York', 'yyyy-MM-dd');
+        const item = saveActionItem('Dismiss me too', `${today}T00:00:00`);
+
+        manager.dismiss('action_item', item.id);
+
+        expect(manager.getDueReminders(new Date(), 'America/New_York')
+          .some((r) => r.type === 'action_item' && r.itemId === item.id)).toBe(false);
+      });
+
+      // A dismissed item keeps its row so a re-announcement in a later email still
+      // matches it as a duplicate instead of coming back.
+      it('keeps a dismissed item as a duplicate candidate', () => {
+        const event = saveEvent();
+        manager.dismiss('event', event.id);
+
+        expect(manager.getEventsOnDate('2025-04-15T17:00:00').map((e) => e.id)).toContain(event.id);
+      });
+
+      it('stops retrying the calendar write for a dismissed item', () => {
+        const event = saveEvent();
+        const item = saveActionItem();
+        expect(manager.getOrphanedEvents().map((e) => e.id)).toContain(event.id);
+        expect(manager.getOrphanedActionItems().map((i) => i.id)).toContain(item.id);
+
+        manager.dismiss('event', event.id);
+        manager.dismiss('action_item', item.id);
+
+        expect(manager.getOrphanedEvents().map((e) => e.id)).not.toContain(event.id);
+        expect(manager.getOrphanedActionItems().map((i) => i.id)).not.toContain(item.id);
+      });
+
+      it('reports an untouched item as not dismissed', () => {
+        const event = saveEvent();
+        expect(manager.isDismissed('event', event.id)).toBe(false);
+      });
+    });
+
+    describe('extraction rules', () => {
+      it('returns no rules before anything is taught', () => {
+        expect(manager.getExtractionRules()).toEqual([]);
+      });
+
+      it('returns rules oldest first', () => {
+        manager.saveExtractionRule('Skip grade 7 events');
+        manager.saveExtractionRule('Skip adults-only socials');
+
+        expect(manager.getExtractionRules()).toEqual([
+          'Skip grade 7 events',
+          'Skip adults-only socials',
+        ]);
+      });
+
+      it('stores a re-taught rule only once', () => {
+        manager.saveExtractionRule('Skip grade 7 events');
+        manager.saveExtractionRule('  Skip grade 7 events  ');
+
+        expect(manager.getExtractionRules()).toEqual(['Skip grade 7 events']);
+      });
+
+      it('ignores a blank rule', () => {
+        manager.saveExtractionRule('   ');
+        expect(manager.getExtractionRules()).toEqual([]);
+      });
+    });
+
+    describe('saveFeedback', () => {
+      it('links feedback to the event it was about', () => {
+        const event = saveEvent();
+        manager.saveFeedback({
+          updateId: 10,
+          target: { kind: 'event', id: event.id, title: 'x', date: null, calendarEventId: null },
+          text: 'not for us',
+          dismissed: true,
+          rule: 'Skip grade 7',
+        });
+
+        const row = db.prepare('SELECT * FROM feedback WHERE telegram_update_id = 10').get() as
+          Record<string, unknown>;
+        expect(row).toMatchObject({
+          event_id: event.id,
+          action_item_id: null,
+          text: 'not for us',
+          dismissed: 1,
+          rule: 'Skip grade 7',
+        });
+      });
+
+      it('links feedback to the action item it was about', () => {
+        const item = saveActionItem();
+        manager.saveFeedback({
+          updateId: 11,
+          target: { kind: 'action_item', id: item.id, title: 'x', date: null, calendarEventId: null },
+          text: 'already done',
+          dismissed: true,
+          rule: null,
+        });
+
+        const row = db.prepare('SELECT * FROM feedback WHERE telegram_update_id = 11').get() as
+          Record<string, unknown>;
+        expect(row).toMatchObject({ event_id: null, action_item_id: item.id, dismissed: 1 });
+      });
+
+      // Re-handling the same update must not create a second audit row.
+      it('ignores a repeat of the same update id', () => {
+        manager.saveFeedback({ updateId: 12, target: null, text: 'a', dismissed: false, rule: null });
+        manager.saveFeedback({ updateId: 12, target: null, text: 'b', dismissed: false, rule: null });
+
+        const rows = db.prepare('SELECT text FROM feedback WHERE telegram_update_id = 12').all();
+        expect(rows).toEqual([{ text: 'a' }]);
+      });
+    });
+  });
+
   describe('isReminderSent / saveReminder', () => {
     beforeEach(() => {
       manager.saveProcessedEmail({

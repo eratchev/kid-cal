@@ -53,6 +53,16 @@ describe('extractFromEmail', () => {
     vi.clearAllMocks();
   });
 
+  it('passes learned rules into the system prompt', async () => {
+    mockParse.mockResolvedValue({
+      parsed_output: { events: [], action_items: [], summary: 'Nothing.' },
+    });
+
+    await extractFromEmail(makeEmail(), ['Skip grade 7 events']);
+
+    expect(mockParse.mock.calls[0]![0].system).toContain('Skip grade 7 events');
+  });
+
   it('maps snake_case schema output to camelCase types', async () => {
     mockParse.mockResolvedValue({
       parsed_output: {

@@ -6,6 +6,9 @@ School email → calendar + Telegram reminder daemon.
 
 Yahoo IMAP → EmailPoller → EmailFilter → EmailParser → ClaudeExtractor → StateManager (SQLite) → CalendarService (Google) + ReminderScheduler → TelegramService
 
+Telegram is two-way: replies to a reminder come back in via `getUpdates` → `processFeedback` →
+`classifyFeedback` (Claude) → dismissal + learned extraction rule.
+
 ## Build & Run
 
 ```bash
@@ -21,9 +24,9 @@ npm run logs:errors   # Errors only (level>=50), whole history
 
 - `src/config.ts` - Zod-validated env config
 - `src/email/` - IMAP polling, parsing (mailparser + html-to-text), school sender filtering
-- `src/extraction/` - Claude API structured output extraction (events + action items)
+- `src/extraction/` - Claude API structured output: extraction, duplicate detection, feedback classification
 - `src/calendar/` - Google Calendar service account integration
-- `src/reminders/` - Telegram notifications + reminder scheduling
+- `src/reminders/` - Telegram notifications, inbound reply handling, reminder scheduling
 - `src/state/` - SQLite (better-sqlite3, WAL mode) state management
 
 ## Key Patterns
@@ -35,9 +38,6 @@ npm run logs:errors   # Errors only (level>=50), whole history
 - Duplicate detection (`src/extraction/dedup.ts`): same-day candidates → cheap title comparison → Claude identity judgement only when wording diverges; failures count as "not a duplicate"
 - Read-only IMAP: emails are never marked as read; dedup via DB `processed_emails` table + in-memory cache for non-school emails
 - Orphaned calendar event retry: events and deadline-bearing action items with NULL `calendar_event_id` are retried each poll cycle (deadline-less action items never get a calendar event, so they are excluded)
-- Exponential backoff retry (1s, 4s, 16s) for external services
-- Telegram alert after 8 consecutive IMAP failures
-- Heartbeat file written each poll cycle (`writeHeartbeat`), checked by the external watchdog
 - Exponential backoff retry (1s, 4s, 16s) for external services
 - Telegram alert after 8 consecutive IMAP failures
 - Heartbeat file written each poll cycle (`writeHeartbeat`), checked by the external watchdog
@@ -82,6 +82,8 @@ sqlite3 kid-cal.db ".headers on" ".mode column" "SELECT * FROM action_items;"
 sqlite3 kid-cal.db "SELECT * FROM processed_emails;"
 sqlite3 kid-cal.db "SELECT * FROM events;"
 sqlite3 kid-cal.db "SELECT * FROM sent_reminders;"
+sqlite3 kid-cal.db "SELECT * FROM feedback;"
+sqlite3 kid-cal.db "SELECT * FROM extraction_rules;"   # corrections taught via Telegram
 ```
 
 ## Daemon (Linux systemd)

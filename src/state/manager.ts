@@ -7,6 +7,7 @@ import type {
   StoredProcessedEmail,
   ReminderType,
   DueReminder,
+  FeedbackTarget,
 } from '../types.js';
 import { formatInTimeZone, fromZonedTime } from 'date-fns-tz';
 import { getLogger } from '../logger.js';
@@ -166,6 +167,7 @@ export class StateManager {
     return this.db.prepare(`
       SELECT * FROM events
       WHERE DATE(start_date) = ?
+        AND dismissed_at IS NULL
       ORDER BY start_date ASC
     `).all(day) as StoredEvent[];
   }
@@ -174,6 +176,7 @@ export class StateManager {
     return this.db.prepare(`
       SELECT * FROM action_items
       WHERE deadline IS NOT NULL AND DATE(deadline) = ?
+        AND dismissed_at IS NULL
       ORDER BY deadline ASC
     `).all(day) as StoredActionItem[];
   }
@@ -185,6 +188,7 @@ export class StateManager {
       WHERE all_day = 0
         AND start_date >= ?
         AND start_date <= ?
+        AND dismissed_at IS NULL
       ORDER BY start_date ASC
     `).all(fromLocal, toLocal) as StoredEvent[];
   }
@@ -198,7 +202,7 @@ export class StateManager {
 
   getOrphanedEvents(): StoredEvent[] {
     return this.db.prepare(
-      'SELECT * FROM events WHERE calendar_event_id IS NULL'
+      'SELECT * FROM events WHERE calendar_event_id IS NULL AND dismissed_at IS NULL'
     ).all() as StoredEvent[];
   }
 
@@ -206,7 +210,7 @@ export class StateManager {
     // Items without a deadline never get a calendar event (createActionItemReminder skips
     // them), so retrying them would never converge.
     return this.db.prepare(
-      'SELECT * FROM action_items WHERE calendar_event_id IS NULL AND deadline IS NOT NULL'
+      'SELECT * FROM action_items WHERE calendar_event_id IS NULL AND deadline IS NOT NULL AND dismissed_at IS NULL'
     ).all() as StoredActionItem[];
   }
 
@@ -273,5 +277,123 @@ export class StateManager {
     }
 
     return reminders;
+  }
+  // ---- Telegram feedback ----
+
+  /** Persisted scalars that outlive a process, e.g. the Telegram getUpdates offset. */
+  getAppState(key: string): string | null {
+    const row = this.db.prepare('SELECT value FROM app_state WHERE key = ?').get(key) as
+      | { value: string }
+      | undefined;
+    return row?.value ?? null;
+  }
+
+  setAppState(key: string, value: string): void {
+    this.db.prepare(`
+      INSERT INTO app_state (key, value) VALUES (?, ?)
+      ON CONFLICT(key) DO UPDATE SET value = excluded.value
+    `).run(key, value);
+  }
+
+  /**
+   * The event or action item a Telegram reply refers to, resolved through the message id
+   * recorded when the reminder was sent.
+   *
+   * An item can be reminded about more than once (morning-of, then fifteen-min-before), so
+   * each sent message id maps to exactly one item, but one item maps to several ids.
+   */
+  findFeedbackTarget(telegramMessageId: string): FeedbackTarget | null {
+    const reminder = this.db.prepare(
+      'SELECT event_id, action_item_id FROM sent_reminders WHERE notification_sid = ? LIMIT 1'
+    ).get(telegramMessageId) as { event_id: number | null; action_item_id: number | null } | undefined;
+
+    if (!reminder) return null;
+
+    if (reminder.event_id !== null) {
+      const event = this.db.prepare('SELECT * FROM events WHERE id = ?').get(reminder.event_id) as
+        | StoredEvent
+        | undefined;
+      if (!event) return null;
+      return {
+        kind: 'event',
+        id: event.id,
+        title: event.title,
+        date: event.start_date,
+        calendarEventId: event.calendar_event_id,
+      };
+    }
+
+    if (reminder.action_item_id !== null) {
+      const item = this.db.prepare('SELECT * FROM action_items WHERE id = ?').get(reminder.action_item_id) as
+        | StoredActionItem
+        | undefined;
+      if (!item) return null;
+      return {
+        kind: 'action_item',
+        id: item.id,
+        title: item.title,
+        date: item.deadline,
+        calendarEventId: item.calendar_event_id,
+      };
+    }
+
+    return null;
+  }
+
+  /**
+   * Stop reminding about an item. The row is kept rather than deleted so it still blocks
+   * re-creation when the school re-announces the same thing in a later email.
+   */
+  dismiss(kind: 'event' | 'action_item', id: number): void {
+    const table = kind === 'event' ? 'events' : 'action_items';
+    this.db.prepare(
+      `UPDATE ${table} SET dismissed_at = datetime('now') WHERE id = ?`
+    ).run(id);
+    this.logger.info({ kind, id }, 'Item dismissed from feedback');
+  }
+
+  isDismissed(kind: 'event' | 'action_item', id: number): boolean {
+    const table = kind === 'event' ? 'events' : 'action_items';
+    const row = this.db.prepare(
+      `SELECT 1 FROM ${table} WHERE id = ? AND dismissed_at IS NOT NULL`
+    ).get(id);
+    return !!row;
+  }
+
+  saveFeedback(feedback: {
+    updateId: number;
+    target: FeedbackTarget | null;
+    text: string;
+    dismissed: boolean;
+    rule: string | null;
+  }): void {
+    this.db.prepare(`
+      INSERT OR IGNORE INTO feedback
+        (telegram_update_id, event_id, action_item_id, text, dismissed, rule)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `).run(
+      feedback.updateId,
+      feedback.target?.kind === 'event' ? feedback.target.id : null,
+      feedback.target?.kind === 'action_item' ? feedback.target.id : null,
+      feedback.text,
+      feedback.dismissed ? 1 : 0,
+      feedback.rule,
+    );
+  }
+
+  /** Corrections the parent has taught the extractor, oldest first. */
+  getExtractionRules(): string[] {
+    const rows = this.db.prepare(
+      'SELECT rule FROM extraction_rules ORDER BY id ASC'
+    ).all() as { rule: string }[];
+    return rows.map((r) => r.rule);
+  }
+
+  /** Store a learned rule. Re-teaching the same rule is a no-op rather than a duplicate. */
+  saveExtractionRule(rule: string): void {
+    const trimmed = rule.trim();
+    if (!trimmed) return;
+    this.db.prepare('INSERT OR IGNORE INTO extraction_rules (rule) VALUES (?)').run(trimmed);
+    this.logger.info({ rule: trimmed }, 'Learned extraction rule');
   }
 }

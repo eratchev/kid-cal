@@ -16,6 +16,40 @@ const migrations: Migration[] = [
       db.exec('ALTER TABLE sent_reminders RENAME COLUMN twilio_message_sid TO notification_sid');
     },
   },
+  {
+    version: 3,
+    description: 'Add Telegram feedback: dismissals, learned extraction rules, update offset',
+    up: (db) => {
+      db.exec(`
+        ALTER TABLE events ADD COLUMN dismissed_at TEXT;
+        ALTER TABLE action_items ADD COLUMN dismissed_at TEXT;
+
+        CREATE TABLE IF NOT EXISTS extraction_rules (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          rule TEXT NOT NULL UNIQUE,
+          created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+
+        CREATE TABLE IF NOT EXISTS feedback (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          telegram_update_id INTEGER NOT NULL UNIQUE,
+          event_id INTEGER REFERENCES events(id),
+          action_item_id INTEGER REFERENCES action_items(id),
+          text TEXT NOT NULL,
+          dismissed INTEGER NOT NULL DEFAULT 0,
+          rule TEXT,
+          created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+
+        CREATE TABLE IF NOT EXISTS app_state (
+          key TEXT PRIMARY KEY,
+          value TEXT NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_sent_reminders_sid ON sent_reminders(notification_sid);
+      `);
+    },
+  },
 ];
 
 export function runMigrations(db: Database.Database): void {
