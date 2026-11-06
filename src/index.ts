@@ -10,6 +10,7 @@ import { extractFromEmail } from './extraction/extractor.js';
 import { findDuplicate } from './extraction/dedup.js';
 import { createCalendarEvent, createActionItemReminder } from './calendar/service.js';
 import { checkAndSendReminders } from './reminders/scheduler.js';
+import { processFeedback } from './reminders/feedback.js';
 import { sendNotification } from './reminders/telegram.js';
 import { writeHeartbeat } from './heartbeat.js';
 import { pathToFileURL } from 'url';
@@ -101,7 +102,7 @@ export async function processEmails(
 
       // Extract events and action items
       const extraction = await withRetry(
-        () => extractFromEmail(parsed),
+        () => extractFromEmail(parsed, stateManager.getExtractionRules()),
         'Claude extraction',
       );
 
@@ -349,6 +350,14 @@ async function main(): Promise<void> {
 
   // Main polling loop
   while (running) {
+    // Handle Telegram replies before anything else: a dismissal that arrived overnight
+    // must suppress this morning's reminder, not arrive after it.
+    try {
+      await processFeedback(stateManager);
+    } catch (error) {
+      logger.error({ error }, 'Telegram feedback processing failed');
+    }
+
     // Process emails
     try {
       await processEmails(poller, stateManager);

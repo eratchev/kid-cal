@@ -158,3 +158,31 @@ export async function createActionItemReminder(item: ExtractedActionItem): Promi
 
   return calendarEventId;
 }
+
+/**
+ * Remove an event from the calendar.
+ *
+ * An event that is already gone counts as success: Google answers 404/410 for an event
+ * that was deleted by hand or by an earlier attempt, and treating that as an error would
+ * block the dismissal that asked for it.
+ */
+export async function deleteCalendarEvent(calendarEventId: string): Promise<void> {
+  const config = getConfig();
+  const calendar = getCalendarClient();
+
+  try {
+    await calendar.events.delete({
+      calendarId: config.GOOGLE_CALENDAR_ID,
+      eventId: calendarEventId,
+    });
+    logger.info({ calendarEventId }, 'Deleted calendar event');
+  } catch (error) {
+    const status = (error as { status?: number; code?: number }).status
+      ?? (error as { status?: number; code?: number }).code;
+    if (status === 404 || status === 410) {
+      logger.info({ calendarEventId, status }, 'Calendar event already gone');
+      return;
+    }
+    throw error;
+  }
+}

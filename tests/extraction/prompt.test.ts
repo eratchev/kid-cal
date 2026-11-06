@@ -45,6 +45,34 @@ describe('buildSystemPrompt', () => {
   });
 });
 
+describe('buildSystemPrompt learned rules', () => {
+  it('omits the corrections section when nothing has been taught', () => {
+    expect(buildSystemPrompt('6')).not.toContain('Corrections from the parent');
+    expect(buildSystemPrompt('6', [])).not.toContain('Corrections from the parent');
+  });
+
+  it('lists taught corrections', () => {
+    const prompt = buildSystemPrompt('6', [
+      'The child is in grade 6; skip grade 7 events',
+      'Skip adults-only socials',
+    ]);
+
+    expect(prompt).toContain('Corrections from the parent');
+    expect(prompt).toContain('- The child is in grade 6; skip grade 7 events');
+    expect(prompt).toContain('- Skip adults-only socials');
+  });
+
+  // Corrections come last so a standing correction outranks the general heuristics it
+  // contradicts.
+  it('places corrections after the general rules', () => {
+    const prompt = buildSystemPrompt('6', ['Skip grade 7 events']);
+
+    expect(prompt.indexOf('Corrections from the parent')).toBeGreaterThan(
+      prompt.indexOf('Grade filtering'),
+    );
+  });
+});
+
 describe('buildUserPrompt', () => {
   it('contains email from, subject, date, and timezone', () => {
     const prompt = buildUserPrompt(makeEmail(), 'America/New_York');

@@ -54,7 +54,8 @@ export function initializeSchema(db: Database.Database): void {
       all_day INTEGER NOT NULL DEFAULT 0,
       location TEXT,
       calendar_event_id TEXT,
-      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      dismissed_at TEXT
     );
 
     CREATE TABLE IF NOT EXISTS action_items (
@@ -65,7 +66,8 @@ export function initializeSchema(db: Database.Database): void {
       deadline TEXT,
       priority TEXT NOT NULL CHECK (priority IN ('high', 'medium', 'low')) DEFAULT 'medium',
       calendar_event_id TEXT,
-      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      dismissed_at TEXT
     );
 
     CREATE TABLE IF NOT EXISTS sent_reminders (
@@ -77,16 +79,41 @@ export function initializeSchema(db: Database.Database): void {
       notification_sid TEXT
     );
 
+    CREATE TABLE IF NOT EXISTS extraction_rules (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      rule TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS feedback (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      telegram_update_id INTEGER NOT NULL UNIQUE,
+      event_id INTEGER REFERENCES events(id),
+      action_item_id INTEGER REFERENCES action_items(id),
+      text TEXT NOT NULL,
+      dismissed INTEGER NOT NULL DEFAULT 0,
+      rule TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS app_state (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
+
     CREATE INDEX IF NOT EXISTS idx_events_start_date ON events(start_date);
     CREATE INDEX IF NOT EXISTS idx_action_items_deadline ON action_items(deadline);
     CREATE INDEX IF NOT EXISTS idx_sent_reminders_event ON sent_reminders(event_id, reminder_type);
     CREATE INDEX IF NOT EXISTS idx_sent_reminders_action ON sent_reminders(action_item_id, reminder_type);
+    CREATE INDEX IF NOT EXISTS idx_sent_reminders_sid ON sent_reminders(notification_sid);
   `);
 
   // Record schema versions for fresh installs (schema already incorporates all migrations)
   const hasVersion1 = db.prepare('SELECT version FROM schema_version WHERE version = 1').get();
   if (!hasVersion1) {
-    db.prepare('INSERT INTO schema_version (version) VALUES (1)').run();
-    db.prepare('INSERT INTO schema_version (version) VALUES (2)').run();
+    const record = db.prepare('INSERT INTO schema_version (version) VALUES (?)');
+    for (const version of [1, 2, 3]) {
+      record.run(version);
+    }
   }
 }

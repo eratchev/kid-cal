@@ -18,18 +18,20 @@ vi.mock('../../src/logger.js', () => ({
 
 const mockEventsList = vi.fn();
 const mockEventsInsert = vi.fn();
+const mockEventsDelete = vi.fn();
 
 vi.mock('../../src/calendar/auth.js', () => ({
   getCalendarClient: () => ({
     events: {
       list: mockEventsList,
       insert: mockEventsInsert,
+      delete: mockEventsDelete,
       update: vi.fn(),
     },
   }),
 }));
 
-import { createCalendarEvent, createActionItemReminder } from '../../src/calendar/service.js';
+import { createCalendarEvent, createActionItemReminder, deleteCalendarEvent } from '../../src/calendar/service.js';
 import type { ExtractedEvent, ExtractedActionItem } from '../../src/types.js';
 
 function makeEvent(overrides: Partial<ExtractedEvent> = {}): ExtractedEvent {
@@ -211,5 +213,42 @@ describe('createActionItemReminder', () => {
 
     const insertCall = mockEventsInsert.mock.calls[0][0];
     expect(insertCall.requestBody.summary).toContain('🟢');
+  });
+});
+
+describe('deleteCalendarEvent', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('deletes the event from the configured calendar', async () => {
+    mockEventsDelete.mockResolvedValue({});
+
+    await deleteCalendarEvent('cal-196');
+
+    expect(mockEventsDelete).toHaveBeenCalledWith({
+      calendarId: 'test-calendar-id',
+      eventId: 'cal-196',
+    });
+  });
+
+  // An event the parent already deleted by hand must not block the dismissal that
+  // asked for it.
+  it.each([404, 410])('treats a %i from Google as already deleted', async (status) => {
+    mockEventsDelete.mockRejectedValue(Object.assign(new Error('gone'), { status }));
+
+    await expect(deleteCalendarEvent('cal-196')).resolves.toBeUndefined();
+  });
+
+  it('treats a 404 reported as a code rather than a status as already deleted', async () => {
+    mockEventsDelete.mockRejectedValue(Object.assign(new Error('gone'), { code: 404 }));
+
+    await expect(deleteCalendarEvent('cal-196')).resolves.toBeUndefined();
+  });
+
+  it('propagates any other failure', async () => {
+    mockEventsDelete.mockRejectedValue(Object.assign(new Error('forbidden'), { status: 403 }));
+
+    await expect(deleteCalendarEvent('cal-196')).rejects.toThrow('forbidden');
   });
 });

@@ -75,14 +75,17 @@ Output is validated against a Zod schema using the Anthropic SDK's structured ou
 
 ### State Management
 
-SQLite (WAL mode, `better-sqlite3`) tracks four tables:
+SQLite (WAL mode, `better-sqlite3`) tracks seven tables:
 
 | Table | Purpose |
 |---|---|
 | `processed_emails` | Deduplication — prevents reprocessing the same email |
 | `events` | Extracted calendar events + their Google Calendar IDs |
 | `action_items` | Extracted deadlines + their Google Calendar IDs |
-| `sent_reminders` | Tracks which reminders have been sent |
+| `sent_reminders` | Which reminders were sent, and the Telegram message id of each |
+| `feedback` | Every reply received, and what it changed |
+| `extraction_rules` | Corrections taught via Telegram, applied to future extractions |
+| `app_state` | Small persisted scalars, e.g. the Telegram update offset |
 
 Cross-email deduplication runs at save time. Schools re-announce the same event across
 newsletters and reminder emails, reworded each time, so matching is on meaning rather than
@@ -99,6 +102,31 @@ Events and action items are written to Google Calendar via a service account. Ca
 ### Reminders
 
 A scheduler runs every N minutes and sends Telegram notifications for action items due within a configurable window and morning digests of same-day deadlines. Alerts are also sent on extraction failures and after 3 consecutive IMAP failures.
+
+### Telegram Feedback
+
+Telegram is two-way. Replying to any reminder tells kid-cal what was wrong with it.
+
+The anchor is the Telegram message id stored in `sent_reminders.notification_sid` when the
+reminder went out, so a reply resolves back to exactly one event or action item — no guessing
+from the reply text about which item is meant. Claude reads the reply and returns two
+decisions:
+
+- **Dismiss** — the item is irrelevant, for the wrong grade, a duplicate, already done, or
+  cancelled. Its calendar event is deleted and reminders stop. The row is kept, so a later
+  email re-announcing the same thing still matches it as a duplicate rather than reviving it.
+- **Learn a rule** — the reply states something durable ("my kid is not in grade 7"). The rule
+  is stored and appended to the extraction system prompt, where it overrides the general
+  heuristics for every future email.
+
+Rules beat keyword lists: `EXCLUDE_KEYWORDS` already contained `7th grade` and still let
+`Grade 7 Red Volleyball` through, because substring matching is blind to word order.
+
+Feedback is handled first in each poll cycle, so a dismissal sent overnight suppresses the
+morning reminder rather than arriving after it. Only the configured `TELEGRAM_CHAT_ID` is
+honoured. The `getUpdates` offset advances per message, so one reply that cannot be handled
+is neither retried forever nor able to block the ones behind it. If Claude cannot be reached,
+the item is left untouched and the reply says so — a failure never silently deletes anything.
 
 ### Reliability
 
@@ -316,6 +344,8 @@ sqlite3 kid-cal.db ".headers on" ".mode column" "SELECT * FROM events;"
 sqlite3 kid-cal.db "SELECT * FROM action_items;"
 sqlite3 kid-cal.db "SELECT * FROM processed_emails;"
 sqlite3 kid-cal.db "SELECT * FROM sent_reminders;"
+sqlite3 kid-cal.db "SELECT * FROM feedback;"
+sqlite3 kid-cal.db "SELECT * FROM extraction_rules;"
 ```
 
 ---

@@ -34,7 +34,10 @@ function getClient(): Anthropic {
   return _client;
 }
 
-export async function extractFromEmail(email: ParsedEmail): Promise<ExtractionResult> {
+export async function extractFromEmail(
+  email: ParsedEmail,
+  learnedRules: string[] = [],
+): Promise<ExtractionResult> {
   const config = getConfig();
   const logger = getLogger();
   const client = getClient();
@@ -47,7 +50,7 @@ export async function extractFromEmail(email: ParsedEmail): Promise<ExtractionRe
   const message = await client.messages.parse({
     model: config.CLAUDE_MODEL,
     max_tokens: 4096,
-    system: buildSystemPrompt(config.CHILD_GRADE),
+    system: buildSystemPrompt(config.CHILD_GRADE, learnedRules),
     messages: [
       {
         role: 'user',

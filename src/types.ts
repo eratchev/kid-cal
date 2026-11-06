@@ -48,6 +48,7 @@ export interface StoredEvent {
   location: string | null;
   calendar_event_id: string | null;
   created_at: string;
+  dismissed_at: string | null;
 }
 
 export interface StoredActionItem {
@@ -59,6 +60,7 @@ export interface StoredActionItem {
   priority: 'high' | 'medium' | 'low';
   calendar_event_id: string | null;
   created_at: string;
+  dismissed_at: string | null;
 }
 
 export interface StoredProcessedEmail {
@@ -97,4 +99,31 @@ export interface DueReminder {
   description: string;
   date: string; // The relevant date (start date or deadline)
   location: string | null;
+}
+
+/** An inbound Telegram message from the authorized chat. */
+export interface TelegramReply {
+  updateId: number;
+  text: string;
+  /** The reminder this is a reply to, matched against `sent_reminders.notification_sid`. */
+  replyToMessageId: string | null;
+}
+
+/** The reminder subject an inbound reply refers to. */
+export interface FeedbackTarget {
+  kind: 'event' | 'action_item';
+  id: number;
+  title: string;
+  date: string | null;
+  calendarEventId: string | null;
+}
+
+/** What the parent's reply asks kid-cal to do. */
+export interface FeedbackVerdict {
+  /** Remove the item from the calendar and stop reminding about it. */
+  dismiss: boolean;
+  /** A durable, generally-worded extraction rule to apply to future emails, or null. */
+  rule: string | null;
+  /** One short line to send back to the parent. */
+  reply: string;
 }

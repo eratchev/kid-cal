@@ -19,6 +19,60 @@ vi.mock('../../src/logger.js', () => ({
 import { initializeSchema } from '../../src/state/database.js';
 import { runMigrations } from '../../src/state/migrations.js';
 
+/** A database at schema version 2, i.e. before the Telegram feedback tables existed. */
+function makeV2Database(): Database.Database {
+  const db = new Database(':memory:');
+  db.exec(`
+    CREATE TABLE schema_version (
+      version INTEGER PRIMARY KEY,
+      applied_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE TABLE processed_emails (
+      message_id TEXT PRIMARY KEY,
+      "from" TEXT NOT NULL,
+      subject TEXT NOT NULL,
+      processed_at TEXT NOT NULL DEFAULT (datetime('now')),
+      status TEXT NOT NULL CHECK (status IN ('success', 'failed')),
+      error_message TEXT,
+      event_count INTEGER NOT NULL DEFAULT 0,
+      action_item_count INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      email_message_id TEXT NOT NULL REFERENCES processed_emails(message_id),
+      title TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      start_date TEXT NOT NULL,
+      end_date TEXT,
+      all_day INTEGER NOT NULL DEFAULT 0,
+      location TEXT,
+      calendar_event_id TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE TABLE action_items (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      email_message_id TEXT NOT NULL REFERENCES processed_emails(message_id),
+      title TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      deadline TEXT,
+      priority TEXT NOT NULL CHECK (priority IN ('high', 'medium', 'low')) DEFAULT 'medium',
+      calendar_event_id TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE TABLE sent_reminders (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      event_id INTEGER REFERENCES events(id),
+      action_item_id INTEGER REFERENCES action_items(id),
+      reminder_type TEXT NOT NULL,
+      sent_at TEXT NOT NULL DEFAULT (datetime('now')),
+      notification_sid TEXT
+    );
+    INSERT INTO schema_version (version) VALUES (1);
+    INSERT INTO schema_version (version) VALUES (2);
+  `);
+  return db;
+}
+
 describe('runMigrations', () => {
   it('no-op when no pending migrations', () => {
     const db = new Database(':memory:');
@@ -28,7 +82,7 @@ describe('runMigrations', () => {
     runMigrations(db);
 
     const version = db.prepare('SELECT MAX(version) as version FROM schema_version').get() as { version: number };
-    expect(version.version).toBe(2);
+    expect(version.version).toBe(3);
 
     db.close();
   });
@@ -41,7 +95,50 @@ describe('runMigrations', () => {
     runMigrations(db);
 
     const version = db.prepare('SELECT MAX(version) as version FROM schema_version').get() as { version: number };
-    expect(version.version).toBe(2);
+    expect(version.version).toBe(3);
+
+    db.close();
+  });
+});
+
+describe('migration 3 — Telegram feedback', () => {
+  function columns(db: Database.Database, table: string): string[] {
+    return (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[])
+      .map((c) => c.name);
+  }
+
+  it('upgrades a version 2 database in place', () => {
+    const db = makeV2Database();
+
+    runMigrations(db);
+
+    expect(columns(db, 'events')).toContain('dismissed_at');
+    expect(columns(db, 'action_items')).toContain('dismissed_at');
+    expect(columns(db, 'extraction_rules')).toContain('rule');
+    expect(columns(db, 'feedback')).toContain('telegram_update_id');
+    expect(columns(db, 'app_state')).toContain('value');
+
+    const version = db.prepare('SELECT MAX(version) as version FROM schema_version').get() as
+      { version: number };
+    expect(version.version).toBe(3);
+
+    db.close();
+  });
+
+  it('preserves existing rows, leaving them undismissed', () => {
+    const db = makeV2Database();
+    db.prepare(`
+      INSERT INTO processed_emails (message_id, "from", subject, status) VALUES ('m1', 'a@b.c', 'S', 'success')
+    `).run();
+    db.prepare(`
+      INSERT INTO events (email_message_id, title, start_date) VALUES ('m1', 'Picture Day', '2026-11-03T08:00:00')
+    `).run();
+
+    runMigrations(db);
+
+    const row = db.prepare('SELECT title, dismissed_at FROM events').get() as
+      { title: string; dismissed_at: string | null };
+    expect(row).toEqual({ title: 'Picture Day', dismissed_at: null });
 
     db.close();
   });
