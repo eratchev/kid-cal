@@ -32,11 +32,23 @@ npm run logs:errors   # Errors only (level>=50), whole history
 - Snake_case for DB column names and Stored* types (matches better-sqlite3 raw output)
 - CamelCase for application-layer types (Extracted*, Parsed*)
 - Deterministic iCalUID for idempotent calendar event creation
+- Duplicate detection (`src/extraction/dedup.ts`): same-day candidates → cheap title comparison → Claude identity judgement only when wording diverges; failures count as "not a duplicate"
 - Read-only IMAP: emails are never marked as read; dedup via DB `processed_emails` table + in-memory cache for non-school emails
 - Orphaned calendar event retry: events and deadline-bearing action items with NULL `calendar_event_id` are retried each poll cycle (deadline-less action items never get a calendar event, so they are excluded)
 - Exponential backoff retry (1s, 4s, 16s) for external services
 - Telegram alert after 8 consecutive IMAP failures
 - Heartbeat file written each poll cycle (`writeHeartbeat`), checked by the external watchdog
+- Exponential backoff retry (1s, 4s, 16s) for external services
+- Telegram alert after 8 consecutive IMAP failures
+- Heartbeat file written each poll cycle (`writeHeartbeat`), checked by the external watchdog
+- Telegram feedback: replying to a reminder resolves through `sent_reminders.notification_sid`
+  to exactly one event or action item. Claude decides whether to dismiss it (`dismissed_at` set,
+  calendar event deleted, reminders stop) and whether the reply states something durable worth
+  storing in `extraction_rules`, which is appended to the extraction system prompt. Feedback runs
+  first in the poll cycle so an overnight dismissal beats the morning reminder. Only the
+  configured `TELEGRAM_CHAT_ID` is honoured; the `getUpdates` offset lives in `app_state` and
+  advances per message so one bad reply cannot wedge the queue.
+- Dismissed items keep their rows so a re-announcement still matches them as duplicates
 
 ## Daemon (launchd)
 

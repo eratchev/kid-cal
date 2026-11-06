@@ -79,27 +79,25 @@ export class StateManager {
     return this.db.prepare('SELECT * FROM action_items WHERE id = ?').get(result.lastInsertRowid) as StoredActionItem;
   }
 
-  findDuplicateEvent(title: string, startDate: string): StoredEvent | null {
+  /**
+   * Events sharing the calendar day of `startDate` — the candidate set for duplicate
+   * detection. Matching is per day, not per timestamp, because the same event is often
+   * re-announced with a corrected or rounded time.
+   */
+  getEventsOnDate(startDate: string): StoredEvent[] {
     const dateOnly = startDate.split('T')[0];
-    const row = this.db.prepare(`
-      SELECT * FROM events
-      WHERE LOWER(title) = LOWER(?)
-        AND DATE(start_date) = DATE(?)
-      LIMIT 1
-    `).get(title, dateOnly) as StoredEvent | undefined;
-    return row ?? null;
+    return this.db.prepare(`
+      SELECT * FROM events WHERE DATE(start_date) = DATE(?)
+    `).all(dateOnly) as StoredEvent[];
   }
 
-  findDuplicateActionItem(title: string, deadline: string | null): StoredActionItem | null {
-    if (!deadline) return null;
+  /** Action items sharing the deadline day. Deadline-less items have no candidate set. */
+  getActionItemsOnDate(deadline: string | null): StoredActionItem[] {
+    if (!deadline) return [];
     const dateOnly = deadline.split('T')[0];
-    const row = this.db.prepare(`
-      SELECT * FROM action_items
-      WHERE LOWER(title) = LOWER(?)
-        AND DATE(deadline) = DATE(?)
-      LIMIT 1
-    `).get(title, dateOnly) as StoredActionItem | undefined;
-    return row ?? null;
+    return this.db.prepare(`
+      SELECT * FROM action_items WHERE DATE(deadline) = DATE(?)
+    `).all(dateOnly) as StoredActionItem[];
   }
 
   updateEventCalendarId(eventId: number, calendarEventId: string): void {

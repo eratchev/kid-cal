@@ -22,10 +22,12 @@ raw_lines() {
   if [ -f "$LOG_FILE" ]; then
     if [ "$1" = follow ]; then tail -n 40 -f "$LOG_FILE"; else cat "$LOG_FILE"; fi
   elif command -v journalctl >/dev/null 2>&1; then
+    # --user-unit, not "--user -u": on systemd 259 the latter matches nothing for a
+    # user unit, so `npm run logs` silently showed stale history and never updated.
     if [ "$1" = follow ]; then
-      journalctl --user -u "$UNIT" -o cat -n 40 -f
+      journalctl --user-unit "$UNIT" -o cat -n 40 -f
     else
-      journalctl --user -u "$UNIT" -o cat --no-pager
+      journalctl --user-unit "$UNIT" -o cat --no-pager
     fi
   else
     echo "logs: no $LOG_FILE, and no journalctl to read $UNIT from" >&2

@@ -111,7 +111,7 @@ describe('StateManager', () => {
     });
   });
 
-  describe('findDuplicateEvent / findDuplicateActionItem', () => {
+  describe('getEventsOnDate / getActionItemsOnDate', () => {
     beforeEach(() => {
       manager.saveProcessedEmail({
         messageId: 'email-1',
@@ -125,46 +125,45 @@ describe('StateManager', () => {
       });
     });
 
-    it('returns null when no matching event exists', () => {
-      expect(manager.findDuplicateEvent('Field Trip', '2025-04-15T09:00:00')).toBeNull();
-    });
-
-    it('finds duplicate event by title and date (case-insensitive, ignoring time)', () => {
+    function saveEventOn(title: string, startDate: string): void {
       manager.saveEvent({
-        title: 'Field Trip to Zoo',
+        title,
         description: 'Class trip',
-        startDate: '2025-04-15T09:00:00',
-        endDate: null,
-        allDay: false,
-        location: 'Zoo',
-        sourceEmailId: 'email-1',
-      });
-
-      // Same title, same date, different time
-      const dup = manager.findDuplicateEvent('field trip to zoo', '2025-04-15T14:00:00');
-      expect(dup).not.toBeNull();
-      expect(dup!.title).toBe('Field Trip to Zoo');
-    });
-
-    it('does not match events with different dates', () => {
-      manager.saveEvent({
-        title: 'Field Trip',
-        description: 'Trip',
-        startDate: '2025-04-15T09:00:00',
+        startDate,
         endDate: null,
         allDay: false,
         location: null,
         sourceEmailId: 'email-1',
       });
+    }
 
-      expect(manager.findDuplicateEvent('Field Trip', '2025-04-16T09:00:00')).toBeNull();
+    it('returns an empty array when nothing is saved on that date', () => {
+      expect(manager.getEventsOnDate('2025-04-15T09:00:00')).toEqual([]);
     });
 
-    it('returns null for action item with no deadline', () => {
-      expect(manager.findDuplicateActionItem('Some Task', null)).toBeNull();
+    // Candidates are gathered per calendar day so that the same event announced at a
+    // slightly different time still becomes a dedup candidate.
+    it('returns every event sharing the calendar day, whatever the time', () => {
+      saveEventOn('Field Trip to Zoo', '2025-04-15T09:00:00');
+      saveEventOn('Picture Day', '2025-04-15T14:00:00');
+      saveEventOn('Band Concert', '2025-04-16T09:00:00');
+
+      const candidates = manager.getEventsOnDate('2025-04-15T23:30:00');
+      expect(candidates.map((c) => c.title).sort()).toEqual(['Field Trip to Zoo', 'Picture Day']);
     });
 
-    it('finds duplicate action item by title and deadline', () => {
+    it('matches all-day events stored without a time component', () => {
+      saveEventOn('October Break', '2025-10-13');
+      expect(manager.getEventsOnDate('2025-10-13T08:00:00').map((c) => c.title)).toEqual([
+        'October Break',
+      ]);
+    });
+
+    it('returns an empty array for an action item with no deadline', () => {
+      expect(manager.getActionItemsOnDate(null)).toEqual([]);
+    });
+
+    it('returns every action item sharing the deadline day', () => {
       manager.saveActionItem({
         title: 'Return Permission Slip',
         description: 'Sign and return',
@@ -172,10 +171,16 @@ describe('StateManager', () => {
         priority: 'high',
         sourceEmailId: 'email-1',
       });
+      manager.saveActionItem({
+        title: 'Send lunch money',
+        description: 'Exact change',
+        deadline: '2025-04-11T00:00:00',
+        priority: 'low',
+        sourceEmailId: 'email-1',
+      });
 
-      const dup = manager.findDuplicateActionItem('return permission slip', '2025-04-10T12:00:00');
-      expect(dup).not.toBeNull();
-      expect(dup!.title).toBe('Return Permission Slip');
+      const candidates = manager.getActionItemsOnDate('2025-04-10T12:00:00');
+      expect(candidates.map((c) => c.title)).toEqual(['Return Permission Slip']);
     });
   });
 

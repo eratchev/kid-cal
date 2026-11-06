@@ -33,6 +33,11 @@ vi.mock('../src/extraction/extractor.js', () => ({
   extractFromEmail: (...args: unknown[]) => mockExtractFromEmail(...args),
 }));
 
+const mockFindDuplicate = vi.fn();
+vi.mock('../src/extraction/dedup.js', () => ({
+  findDuplicate: (...args: unknown[]) => mockFindDuplicate(...args),
+}));
+
 const mockCreateCalendarEvent = vi.fn();
 const mockCreateActionItemReminder = vi.fn();
 vi.mock('../src/calendar/service.js', () => ({
@@ -82,8 +87,8 @@ function makeStateManager(overrides: Record<string, unknown> = {}): StateManager
     saveActionItem: vi.fn().mockReturnValue({ id: 1 }),
     updateEventCalendarId: vi.fn(),
     updateActionItemCalendarId: vi.fn(),
-    findDuplicateEvent: vi.fn().mockReturnValue(null),
-    findDuplicateActionItem: vi.fn().mockReturnValue(null),
+    getEventsOnDate: vi.fn().mockReturnValue([]),
+    getActionItemsOnDate: vi.fn().mockReturnValue([]),
     ...overrides,
   } as unknown as StateManager;
 }
@@ -140,6 +145,7 @@ describe('processEmails', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     clearSkippedNonSchoolIds();
+    mockFindDuplicate.mockResolvedValue(null);
   });
 
   afterEach(() => {
@@ -308,9 +314,10 @@ describe('processEmails', () => {
     const poller = makePoller({
       fetchUnseen: vi.fn().mockResolvedValue([rawEmail]),
     });
-    const sm = makeStateManager({
-      findDuplicateEvent: vi.fn().mockReturnValue({ id: 99, title: 'Field Trip' }),
-    });
+    const sm = makeStateManager();
+    mockFindDuplicate.mockImplementation(async (incoming: { title: string }) =>
+      incoming.title === 'Field Trip' ? { id: 99, title: 'Field Trip' } : null,
+    );
 
     mockParseEmail.mockResolvedValue(parsedEmail);
     mockIsSchoolEmail.mockReturnValue(true);
@@ -329,9 +336,10 @@ describe('processEmails', () => {
     const poller = makePoller({
       fetchUnseen: vi.fn().mockResolvedValue([rawEmail]),
     });
-    const sm = makeStateManager({
-      findDuplicateActionItem: vi.fn().mockReturnValue({ id: 99, title: 'Permission Slip' }),
-    });
+    const sm = makeStateManager();
+    mockFindDuplicate.mockImplementation(async (incoming: { title: string }) =>
+      incoming.title === 'Permission Slip' ? { id: 99, title: 'Permission Slip' } : null,
+    );
 
     mockParseEmail.mockResolvedValue(parsedEmail);
     mockIsSchoolEmail.mockReturnValue(true);
