@@ -1,4 +1,5 @@
 import { getLogger } from '../logger.js';
+import { withRetry } from '../retry.js';
 import { StateManager } from '../state/manager.js';
 import { deleteCalendarEvent } from '../calendar/service.js';
 import { classifyFeedback } from '../extraction/feedback.js';
@@ -30,7 +31,11 @@ export async function processFeedback(stateManager: StateManager): Promise<numbe
   const storedOffset = stateManager.getAppState(OFFSET_KEY);
   const offset = storedOffset ? Number(storedOffset) : 0;
 
-  const replies = await fetchReplies(Number.isFinite(offset) ? offset : 0);
+  // Safe to retry: nothing is acknowledged to Telegram until the stored offset advances.
+  const replies = await withRetry(
+    () => fetchReplies(Number.isFinite(offset) ? offset : 0),
+    'Telegram getUpdates',
+  );
   let handled = 0;
 
   for (const reply of replies) {
