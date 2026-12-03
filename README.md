@@ -134,6 +134,7 @@ the item is left untouched and the reply says so — a failure never silently de
 - Orphaned event retry — DB records without `calendar_event_id` are retried each cycle
 - Graceful shutdown on `SIGTERM`/`SIGINT` with IMAP disconnect and DB close, both failure-tolerant so a signal always exits 0
 - External watchdog — a dependency-free shell job alerts via Telegram if the daemon stops running or stops cycling
+- Optional healthchecks.io ping each cycle — alerts from off the machine when pings stop, or when a cycle reports failures
 - IMAP failure alerting via Telegram after 3 consecutive failures
 
 ---
@@ -201,7 +202,7 @@ cp .env.example .env
 | `SCHOOL_SENDER_DOMAINS` | ✓ | Comma-separated domains (e.g. `school.org`) |
 | `SCHOOL_SENDER_ADDRESSES` | | Comma-separated individual addresses |
 | `ANTHROPIC_API_KEY` | ✓ | Anthropic API key |
-| `CLAUDE_MODEL` | | Defaults to `claude-sonnet-4-5-20250929` |
+| `CLAUDE_MODEL` | | Defaults to `claude-sonnet-5-5` |
 | `GOOGLE_SERVICE_ACCOUNT_EMAIL` | ✓ | Service account email |
 | `GOOGLE_PRIVATE_KEY` | ✓ | Service account private key |
 | `GOOGLE_CALENDAR_ID` | ✓ | Target calendar ID |
@@ -215,6 +216,7 @@ cp .env.example .env
 | `MORNING_REMINDER_HOUR` | | Hour for morning reminders (default: `7`) |
 | `DB_PATH` | | Default: `./kid-cal.db` |
 | `HEARTBEAT_PATH` | | Liveness file read by the watchdog (default: `./kid-cal.heartbeat`) |
+| `HEALTHCHECK_PING_URL` | | [healthchecks.io](https://healthchecks.io) ping URL, pinged every poll cycle (see [Watchdog](#watchdog)) |
 | `LOG_LEVEL` | | `trace/debug/info/warn/error/fatal` (default: `info`) |
 
 ### Commands
@@ -322,6 +324,16 @@ It is POSIX `sh` + `curl` only, with no Node or `node_modules` dependency — th
 since the failure it guards against is a daemon that cannot load its dependencies. Repeat
 alerts are throttled to one per 12 hours, a recovery message is sent once the daemon is
 healthy again, and staleness is not reported when the machine has simply been asleep.
+
+### healthchecks.io
+
+The watchdog runs on the same machine, so it cannot report the machine itself being down or
+offline. Set `HEALTHCHECK_PING_URL` to a [healthchecks.io](https://healthchecks.io) check's
+ping URL and the daemon pings it at the end of every poll cycle. If a cycle hit problems
+(emails that failed to process, a failed reminder check, an IMAP failure), it pings
+`<url>/fail` with the problems as the body, so failures that leave the daemon running still
+alert. Configure the check with a period matching `POLL_INTERVAL_MINUTES` (5 min) and a grace
+time of ~15 minutes.
 
 ```bash
 # Install

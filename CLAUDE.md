@@ -41,6 +41,8 @@ npm run logs:errors   # Errors only (level>=50), whole history
 - Exponential backoff retry (1s, 4s, 16s) for external services
 - Telegram alert after 8 consecutive IMAP failures
 - Heartbeat file written each poll cycle (`writeHeartbeat`), checked by the external watchdog
+- Optional healthchecks.io ping each poll cycle (`pingHealthcheck`, `HEALTHCHECK_PING_URL`): problems collected during the cycle turn it into a `/fail` ping; never throws
+- Errors are logged under the `error` key; the logger registers pino's err serializer for it
 - Telegram feedback: replying to a reminder resolves through `sent_reminders.notification_sid`
   to exactly one event or action item. Claude decides whether to dismiss it (`dismissed_at` set,
   calendar event deleted, reminders stop) and whether the reply states something durable worth

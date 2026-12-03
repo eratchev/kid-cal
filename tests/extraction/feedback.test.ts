@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 vi.mock('../../src/config.js', () => ({
   getConfig: () => ({
     ANTHROPIC_API_KEY: 'test-key',
-    CLAUDE_MODEL: 'claude-sonnet-4-5-20250929',
+    CLAUDE_MODEL: 'claude-sonnet-5-5',
     LOG_LEVEL: 'error',
   }),
 }));

@@ -14,8 +14,11 @@ const mockPino = vi.fn().mockReturnValue({
   level: 'warn',
 });
 
+const mockErrSerializer = vi.fn();
+
 vi.mock('pino', () => ({
   default: (...args: unknown[]) => mockPino(...args),
+  stdSerializers: { err: (...args: unknown[]) => mockErrSerializer(...args) },
 }));
 
 import { getLogger } from '../src/logger.js';
@@ -31,6 +34,19 @@ describe('getLogger', () => {
     expect(mockPino).toHaveBeenCalledWith(expect.objectContaining({
       level: 'warn',
     }));
+  });
+
+  it('serializes Error objects logged under the `error` key', async () => {
+    vi.resetModules();
+    const { getLogger: freshGetLogger } = await import('../src/logger.js');
+    freshGetLogger();
+
+    const options = mockPino.mock.calls[0][0] as {
+      serializers: Record<string, (value: unknown) => unknown>;
+    };
+    const err = new Error('boom');
+    options.serializers.error(err);
+    expect(mockErrSerializer).toHaveBeenCalledWith(err);
   });
 
   it('caches on subsequent calls', () => {

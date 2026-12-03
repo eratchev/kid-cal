@@ -13,6 +13,7 @@ import { checkAndSendReminders } from './reminders/scheduler.js';
 import { processFeedback } from './reminders/feedback.js';
 import { sendNotification } from './reminders/telegram.js';
 import { writeHeartbeat } from './heartbeat.js';
+import { pingHealthcheck } from './healthcheck.js';
 import { pathToFileURL } from 'url';
 
 const MAX_RETRIES = 3;
@@ -50,11 +51,13 @@ export function clearSkippedNonSchoolIds(): void {
   skippedNonSchoolIds.clear();
 }
 
+/** Process unseen emails. Returns how many school emails failed to process. */
 export async function processEmails(
   poller: EmailPoller,
   stateManager: StateManager,
-): Promise<void> {
+): Promise<number> {
   const logger = getLogger();
+  let failedCount = 0;
 
   // Ensure connected
   if (!poller.isConnected()) {
@@ -121,6 +124,7 @@ export async function processEmails(
       });
 
       if (extraction.extractionFailed) {
+        failedCount++;
         logger.warn(
           { messageId: parsed.messageId, subject: parsed.subject },
           'Extraction failed — email saved as failed',
@@ -202,6 +206,7 @@ export async function processEmails(
         'Email processed successfully',
       );
     } catch (error) {
+      failedCount++;
       logger.error({ error, uid: raw.uid, messageId: raw.messageId }, 'Failed to process email');
 
       // Record failure
@@ -219,9 +224,10 @@ export async function processEmails(
       } catch {
         // Don't fail on failure recording
       }
-
     }
   }
+
+  return failedCount;
 }
 
 export async function retryOrphanedCalendarEvents(stateManager: StateManager): Promise<void> {
@@ -350,24 +356,32 @@ async function main(): Promise<void> {
 
   // Main polling loop
   while (running) {
+    // Reported to healthchecks.io at the end of the cycle; any entry turns the ping into a failure.
+    const problems: string[] = [];
+
     // Handle Telegram replies before anything else: a dismissal that arrived overnight
     // must suppress this morning's reminder, not arrive after it.
     try {
       await processFeedback(stateManager);
     } catch (error) {
       logger.error({ error }, 'Telegram feedback processing failed');
+      problems.push('Telegram feedback processing failed');
     }
 
     // Process emails
     try {
-      await processEmails(poller, stateManager);
+      const failedEmails = await processEmails(poller, stateManager);
       consecutiveImapFailures = 0;
+      if (failedEmails > 0) {
+        problems.push(`${failedEmails} email(s) failed to process`);
+      }
     } catch (error) {
       consecutiveImapFailures++;
       logger.error(
         { error, consecutiveFailures: consecutiveImapFailures },
         'Email processing cycle failed',
       );
+      problems.push(`Email processing cycle failed (${consecutiveImapFailures} in a row)`);
 
       // Alert after 8 consecutive IMAP failures
       if (consecutiveImapFailures >= 8) {
@@ -390,6 +404,7 @@ async function main(): Promise<void> {
       await retryOrphanedCalendarEvents(stateManager);
     } catch (error) {
       logger.error({ error }, 'Orphaned calendar event retry failed');
+      problems.push('Orphaned calendar event retry failed');
     }
 
     // Check and send reminders
@@ -397,11 +412,13 @@ async function main(): Promise<void> {
       await checkAndSendReminders(stateManager);
     } catch (error) {
       logger.error({ error }, 'Reminder check failed');
+      problems.push('Reminder check failed');
     }
 
     // Record liveness for the watchdog, whatever happened above: the daemon is cycling.
     // Failures within a cycle have their own alerting.
     writeHeartbeat();
+    await pingHealthcheck(problems);
 
     // Wait for next poll cycle
     if (running) {
