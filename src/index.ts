@@ -4,6 +4,7 @@ import { getDatabase, closeDatabase, initializeSchema } from './state/database.j
 import { runMigrations } from './state/migrations.js';
 import { StateManager } from './state/manager.js';
 import { EmailPoller } from './email/poller.js';
+import type { RawEmail } from './email/poller.js';
 import { parseEmail } from './email/parser.js';
 import { isSchoolEmail, isBlockedSubject } from './email/filter.js';
 import { extractFromEmail } from './extraction/extractor.js';
@@ -15,34 +16,8 @@ import { processFeedback } from './reminders/feedback.js';
 import { sendNotification } from './reminders/telegram.js';
 import { writeHeartbeat } from './heartbeat.js';
 import { pingHealthcheck } from './healthcheck.js';
+import { withRetry } from './retry.js';
 import { pathToFileURL } from 'url';
-
-const MAX_RETRIES = 3;
-const RETRY_BASE_MS = 1000;
-
-export async function withRetry<T>(
-  fn: () => Promise<T>,
-  label: string,
-  maxRetries = MAX_RETRIES,
-): Promise<T> {
-  const logger = getLogger();
-  let lastError: unknown;
-
-  for (let attempt = 0; attempt <= maxRetries; attempt++) {
-    try {
-      return await fn();
-    } catch (error) {
-      lastError = error;
-      if (attempt < maxRetries) {
-        const delay = RETRY_BASE_MS * Math.pow(4, attempt); // 1s, 4s, 16s
-        logger.warn({ attempt: attempt + 1, maxRetries, delay, label, error }, 'Retrying after failure');
-        await new Promise((resolve) => setTimeout(resolve, delay));
-      }
-    }
-  }
-
-  throw lastError;
-}
 
 // Track non-school email message IDs to avoid re-parsing them every cycle
 const skippedNonSchoolIds = new Set<string>();
@@ -60,12 +35,22 @@ export async function processEmails(
   const logger = getLogger();
   let failedCount = 0;
 
-  // Ensure connected
-  if (!poller.isConnected()) {
-    await withRetry(() => poller.connect(), 'IMAP connect');
+  // One IMAP session per cycle, closed as soon as the emails are fetched. A session left idle
+  // until the next cycle gets dropped by the server, and imapflow then throws from its socket
+  // handler.
+  let rawEmails: RawEmail[];
+  try {
+    if (!poller.isConnected()) {
+      await withRetry(() => poller.connect(), 'IMAP connect');
+    }
+    rawEmails = await withRetry(() => poller.fetchUnseen(), 'IMAP fetch');
+  } finally {
+    try {
+      await poller.disconnect();
+    } catch (error) {
+      logger.warn({ error }, 'IMAP disconnect failed');
+    }
   }
-
-  const rawEmails = await withRetry(() => poller.fetchUnseen(), 'IMAP fetch');
 
   for (const raw of rawEmails) {
     try {
@@ -401,9 +386,6 @@ async function main(): Promise<void> {
           logger.error({ error: alertError }, 'Failed to send IMAP failure alert');
         }
       }
-
-      // Reconnect on next cycle
-      try { await poller.disconnect(); } catch { /* ignore */ }
     }
 
     // Retry orphaned calendar events (missing calendar_event_id)

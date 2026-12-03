@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('../../src/config.js', () => ({
   getConfig: () => ({ LOG_LEVEL: 'error' }),
@@ -51,6 +51,10 @@ function makeStateManager(overrides: Record<string, unknown> = {}): StateManager
 const reply = { updateId: 10, text: 'my kid is not in grade 7', replyToMessageId: '387' };
 
 describe('processFeedback', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     mockSendNotification.mockResolvedValue('1');
@@ -63,6 +67,30 @@ describe('processFeedback', () => {
     await processFeedback(makeStateManager());
 
     expect(mockFetchReplies).toHaveBeenCalledWith(0);
+  });
+
+  // A single dropped connection to Telegram must not fail the whole cycle (and page us).
+  it('retries a transient failure to fetch replies', async () => {
+    vi.useFakeTimers();
+    mockFetchReplies
+      .mockRejectedValueOnce(new TypeError('fetch failed: read ECONNRESET'))
+      .mockResolvedValueOnce([]);
+
+    const promise = processFeedback(makeStateManager());
+    await vi.advanceTimersByTimeAsync(1000);
+    await promise;
+
+    expect(mockFetchReplies).toHaveBeenCalledTimes(2);
+  });
+
+  it('fails once fetching replies keeps failing', async () => {
+    vi.useFakeTimers();
+    mockFetchReplies.mockRejectedValue(new Error('Telegram getUpdates error 502'));
+
+    const promise = processFeedback(makeStateManager());
+    const assertion = expect(promise).rejects.toThrow('Telegram getUpdates error 502');
+    await vi.advanceTimersByTimeAsync(21000);
+    await assertion;
   });
 
   it('resumes from the stored offset', async () => {
@@ -212,11 +240,5 @@ describe('processFeedback', () => {
     expect(handled).toBe(1);
     expect(sm.setAppState).toHaveBeenNthCalledWith(1, 'telegram_update_offset', '11');
     expect(sm.setAppState).toHaveBeenNthCalledWith(2, 'telegram_update_offset', '12');
-  });
-
-  it('propagates a Telegram fetch failure to the caller', async () => {
-    mockFetchReplies.mockRejectedValue(new Error('network down'));
-
-    await expect(processFeedback(makeStateManager())).rejects.toThrow('network down');
   });
 });
