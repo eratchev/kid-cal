@@ -332,7 +332,9 @@ offline. Set `HEALTHCHECK_PING_URL` to a [healthchecks.io](https://healthchecks.
 ping URL and the daemon pings it at the end of every poll cycle. If a cycle hit problems
 (emails that failed to process, a failed reminder check, an IMAP failure), it pings
 `<url>/fail` with the problems as the body, so failures that leave the daemon running still
-alert. Configure the check with a period matching `POLL_INTERVAL_MINUTES` (5 min) and a grace
+alert. Once a day it also asks the Anthropic API whether `CLAUDE_MODEL` still exists; a
+retired model or revoked API key keeps every ping failing until the config is fixed, even
+when no school email arrives. Configure the check with a period matching `POLL_INTERVAL_MINUTES` (5 min) and a grace
 time of ~15 minutes.
 
 ```bash

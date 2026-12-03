@@ -8,6 +8,7 @@ import { parseEmail } from './email/parser.js';
 import { isSchoolEmail, isBlockedSubject } from './email/filter.js';
 import { extractFromEmail } from './extraction/extractor.js';
 import { findDuplicate } from './extraction/dedup.js';
+import { checkModelAvailable } from './extraction/model.js';
 import { createCalendarEvent, createActionItemReminder } from './calendar/service.js';
 import { checkAndSendReminders } from './reminders/scheduler.js';
 import { processFeedback } from './reminders/feedback.js';
@@ -358,6 +359,12 @@ async function main(): Promise<void> {
   while (running) {
     // Reported to healthchecks.io at the end of the cycle; any entry turns the ping into a failure.
     const problems: string[] = [];
+
+    // Catches a retired model or revoked key even on days with no school email. Never throws.
+    const modelProblem = await checkModelAvailable();
+    if (modelProblem) {
+      problems.push(modelProblem);
+    }
 
     // Handle Telegram replies before anything else: a dismissal that arrived overnight
     // must suppress this morning's reminder, not arrive after it.
