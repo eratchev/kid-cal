@@ -101,7 +101,7 @@ Events and action items are written to Google Calendar via a service account. Ca
 
 ### Reminders
 
-A scheduler runs every N minutes and sends Telegram notifications for action items due within a configurable window and morning digests of same-day deadlines. Alerts are also sent on extraction failures and after 3 consecutive IMAP failures.
+A scheduler runs every N minutes and sends Telegram notifications for action items due within a configurable window and morning digests of same-day deadlines. Alerts are also sent on extraction failures and after 8 consecutive IMAP failures.
 
 ### Telegram Feedback
 
@@ -135,7 +135,7 @@ the item is left untouched and the reply says so — a failure never silently de
 - Graceful shutdown on `SIGTERM`/`SIGINT` with IMAP disconnect and DB close, both failure-tolerant so a signal always exits 0
 - External watchdog — a dependency-free shell job alerts via Telegram if the daemon stops running or stops cycling
 - Optional healthchecks.io ping each cycle — alerts from off the machine when pings stop, or when a cycle reports failures
-- IMAP failure alerting via Telegram after 3 consecutive failures
+- IMAP failure alerting via Telegram after 8 consecutive failures
 
 ---
 
