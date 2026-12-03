@@ -165,8 +165,9 @@ describe('processEmails', () => {
     mockCreateCalendarEvent.mockResolvedValue('cal-id-1');
     mockCreateActionItemReminder.mockResolvedValue('cal-id-2');
 
-    await processEmails(poller, sm);
+    const failed = await processEmails(poller, sm);
 
+    expect(failed).toBe(0);
     expect(mockParseEmail).toHaveBeenCalled();
     expect(mockIsSchoolEmail).toHaveBeenCalledWith(parsedEmail);
     expect(mockExtractFromEmail).toHaveBeenCalledWith(parsedEmail, []);
@@ -227,8 +228,9 @@ describe('processEmails', () => {
       extractionFailed: true,
     });
 
-    await processEmails(poller, sm);
+    const failed = await processEmails(poller, sm);
 
+    expect(failed).toBe(1);
     expect(sm.saveProcessedEmail).toHaveBeenCalledWith(expect.objectContaining({
       status: 'failed',
       errorMessage: 'Claude extraction returned no parsed output',
@@ -281,8 +283,9 @@ describe('processEmails', () => {
 
     mockParseEmail.mockRejectedValue(new Error('parse error'));
 
-    await processEmails(poller, sm);
+    const failed = await processEmails(poller, sm);
 
+    expect(failed).toBe(1);
     expect(sm.saveProcessedEmail).toHaveBeenCalledWith(expect.objectContaining({
       status: 'failed',
       errorMessage: 'parse error',

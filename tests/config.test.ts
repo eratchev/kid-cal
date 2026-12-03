@@ -74,7 +74,7 @@ describe('getConfig', () => {
       expect(config.TIMEZONE).toBe('America/New_York');
       expect(config.MORNING_REMINDER_HOUR).toBe(7);
       expect(config.DB_PATH).toBe('./kid-cal.db');
-      expect(config.CLAUDE_MODEL).toBe('claude-sonnet-4-5-20250929');
+      expect(config.CLAUDE_MODEL).toBe('claude-sonnet-5-5');
       expect(config.SCHOOL_SENDER_ADDRESSES).toEqual([]);
       expect(config.REMINDER_CHECK_INTERVAL_MINUTES).toBe(15);
     } finally {

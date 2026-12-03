@@ -16,7 +16,7 @@ const configSchema = z.object({
 
   // Claude API
   ANTHROPIC_API_KEY: z.string(),
-  CLAUDE_MODEL: z.string().default('claude-sonnet-4-5-20250929'),
+  CLAUDE_MODEL: z.string().default('claude-sonnet-5-5'),
 
   // Google Calendar
   GOOGLE_SERVICE_ACCOUNT_EMAIL: z.string(),
@@ -40,6 +40,9 @@ const configSchema = z.object({
 
   // Liveness file written each poll cycle; read by scripts/kid-cal-watchdog.sh
   HEARTBEAT_PATH: z.string().default('./kid-cal.heartbeat'),
+
+  // Optional healthchecks.io ping URL, pinged each poll cycle (`/fail` appended on problems)
+  HEALTHCHECK_PING_URL: z.string().url().optional(),
 
   // Grade filtering
   CHILD_GRADE: z.string().default('5'),
