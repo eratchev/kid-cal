@@ -1,6 +1,6 @@
-import Anthropic from '@anthropic-ai/sdk';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import { getConfig } from '../config.js';
+import { getAnthropicClient } from './client.js';
 import { getLogger } from '../logger.js';
 import type { ParsedEmail, ExtractionResult, ExtractedEvent, ExtractedActionItem } from '../types.js';
 import { extractionResultSchema } from './schemas.js';
@@ -25,22 +25,13 @@ export function filterByKeywords<T extends { title: string; description: string 
   });
 }
 
-let _client: Anthropic | null = null;
-
-function getClient(): Anthropic {
-  if (!_client) {
-    _client = new Anthropic({ apiKey: getConfig().ANTHROPIC_API_KEY });
-  }
-  return _client;
-}
-
 export async function extractFromEmail(
   email: ParsedEmail,
   learnedRules: string[] = [],
 ): Promise<ExtractionResult> {
   const config = getConfig();
   const logger = getLogger();
-  const client = getClient();
+  const client = getAnthropicClient();
 
   logger.info(
     { messageId: email.messageId, subject: email.subject },
@@ -60,6 +51,9 @@ export async function extractFromEmail(
     output_config: {
       format: zodOutputFormat(extractionResultSchema),
     },
+  }, {
+    // The caller wraps this in withRetry; SDK retries on top would multiply the attempts.
+    maxRetries: 0,
   });
 
   const parsed = message.parsed_output;

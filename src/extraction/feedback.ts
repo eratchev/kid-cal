@@ -1,7 +1,7 @@
-import Anthropic from '@anthropic-ai/sdk';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import { z } from 'zod';
 import { getConfig } from '../config.js';
+import { getAnthropicClient } from './client.js';
 import { getLogger } from '../logger.js';
 import type { FeedbackTarget, FeedbackVerdict } from '../types.js';
 
@@ -17,15 +17,6 @@ const verdictSchema = z.object({
     ),
   reply: z.string().describe('One short sentence confirming to the parent what was done'),
 });
-
-let _client: Anthropic | null = null;
-
-function getClient(): Anthropic {
-  if (!_client) {
-    _client = new Anthropic({ apiKey: getConfig().ANTHROPIC_API_KEY });
-  }
-  return _client;
-}
 
 const SYSTEM_PROMPT = `You interpret a parent's short reply to a school-calendar reminder and decide what the system should do.
 
@@ -60,7 +51,7 @@ export async function classifyFeedback(
   const logger = getLogger();
 
   try {
-    const message = await getClient().messages.parse({
+    const message = await getAnthropicClient().messages.parse({
       model: config.CLAUDE_MODEL,
       max_tokens: 512,
       system: SYSTEM_PROMPT,

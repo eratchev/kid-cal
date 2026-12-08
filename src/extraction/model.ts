@@ -1,5 +1,5 @@
-import Anthropic from '@anthropic-ai/sdk';
 import { getConfig } from '../config.js';
+import { getAnthropicClient } from './client.js';
 import { getLogger } from '../logger.js';
 
 const CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
@@ -7,15 +7,6 @@ const CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
 // Answers that mean the configured model cannot be used until someone changes the config:
 // 404 = model retired or misspelled, 401/403 = API key revoked or not allowed.
 const DEFINITIVE_STATUSES = new Set([401, 403, 404]);
-
-let _client: Anthropic | null = null;
-
-function getClient(): Anthropic {
-  if (!_client) {
-    _client = new Anthropic({ apiKey: getConfig().ANTHROPIC_API_KEY });
-  }
-  return _client;
-}
 
 let lastCheckedAt: number | null = null;
 let lastProblem: string | null = null;
@@ -43,7 +34,7 @@ export async function checkModelAvailable(now = Date.now()): Promise<string | nu
   const model = getConfig().CLAUDE_MODEL;
 
   try {
-    await getClient().models.retrieve(model, undefined, { timeout: 10_000, maxRetries: 1 });
+    await getAnthropicClient().models.retrieve(model, undefined, { timeout: 10_000, maxRetries: 1 });
     lastProblem = null;
   } catch (error) {
     const status = (error as { status?: unknown }).status;

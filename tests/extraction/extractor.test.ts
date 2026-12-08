@@ -63,6 +63,17 @@ describe('extractFromEmail', () => {
     expect(mockParse.mock.calls[0]![0].system).toContain('Skip grade 7 events');
   });
 
+  // extractFromEmail runs inside withRetry; SDK retries on top would multiply the attempts.
+  it('leaves retrying to the caller', async () => {
+    mockParse.mockResolvedValue({
+      parsed_output: { events: [], action_items: [], summary: 'Nothing' },
+    });
+
+    await extractFromEmail(makeEmail());
+
+    expect(mockParse.mock.calls[0]![1]).toEqual({ maxRetries: 0 });
+  });
+
   it('maps snake_case schema output to camelCase types', async () => {
     mockParse.mockResolvedValue({
       parsed_output: {
