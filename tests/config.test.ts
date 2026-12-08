@@ -77,6 +77,19 @@ describe('getConfig', () => {
       expect(config.CLAUDE_MODEL).toBe('claude-sonnet-5-5');
       expect(config.SCHOOL_SENDER_ADDRESSES).toEqual([]);
       expect(config.REMINDER_CHECK_INTERVAL_MINUTES).toBe(15);
+      expect(config.REQUIRE_SENDER_AUTH).toBe(true);
+    } finally {
+      process.env = originalEnv;
+    }
+  });
+
+  it('turns the sender authentication check off only for an explicit "false"', async () => {
+    const originalEnv = { ...process.env };
+    Object.assign(process.env, validEnv, { REQUIRE_SENDER_AUTH: 'false' });
+
+    try {
+      const { getConfig } = await import('../src/config.js');
+      expect(getConfig().REQUIRE_SENDER_AUTH).toBe(false);
     } finally {
       process.env = originalEnv;
     }

@@ -14,6 +14,11 @@ const configSchema = z.object({
     s ? s.split(',').map((a) => a.trim().toLowerCase()) : []
   ),
 
+  // Require the receiving mail server's Authentication-Results to show a DKIM or SPF pass
+  // aligned with the From domain. Set to "false" only if a legitimate school sender reaches
+  // you through a forwarder or relay that breaks both.
+  REQUIRE_SENDER_AUTH: z.enum(['true', 'false']).default('true').transform((v) => v === 'true'),
+
   // Claude API
   ANTHROPIC_API_KEY: z.string(),
   CLAUDE_MODEL: z.string().default('claude-sonnet-5-5'),

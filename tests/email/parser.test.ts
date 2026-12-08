@@ -197,4 +197,45 @@ describe('parseEmail', () => {
     expect(result.subject).toBe('Envelope Subject');
     expect(result.date).toEqual(envelopeDate);
   });
+
+  // Only the topmost header is added by our own mail provider; any below it arrived with the
+  // message and could have been written by the sender.
+  it('keeps only the topmost Authentication-Results header, unfolded', async () => {
+    mockSimpleParser.mockResolvedValue({
+      from: { value: [{ address: 'a@school.org' }] },
+      html: false,
+      text: '',
+      messageId: 'id',
+      subject: 'S',
+      date: new Date(),
+      headerLines: [
+        { key: 'received', line: 'Received: from mta.school.org' },
+        {
+          key: 'authentication-results',
+          line: 'Authentication-Results: mx.yahoo.com;\r\n dkim=pass header.i=@school.org;\r\n\tspf=pass smtp.mailfrom=school.org',
+        },
+        { key: 'authentication-results', line: 'Authentication-Results: forged; dkim=pass header.d=evil.com' },
+      ],
+    });
+
+    const result = await parseEmail(makeRaw());
+    expect(result.authenticationResults).toBe(
+      'mx.yahoo.com; dkim=pass header.i=@school.org; spf=pass smtp.mailfrom=school.org',
+    );
+  });
+
+  it('reports no Authentication-Results when the header is absent', async () => {
+    mockSimpleParser.mockResolvedValue({
+      from: { value: [{ address: 'a@school.org' }] },
+      html: false,
+      text: '',
+      messageId: 'id',
+      subject: 'S',
+      date: new Date(),
+      headerLines: [],
+    });
+
+    const result = await parseEmail(makeRaw());
+    expect(result.authenticationResults).toBeNull();
+  });
 });
