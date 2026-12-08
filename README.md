@@ -1,5 +1,7 @@
 # kid-cal
 
+[![CI](https://github.com/eratchev/kid-cal/actions/workflows/ci.yml/badge.svg)](https://github.com/eratchev/kid-cal/actions/workflows/ci.yml)
+
 School email → Google Calendar + Telegram reminder daemon.
 
 Monitors a Yahoo Mail inbox for school communications, uses Claude to extract structured events and action items, adds them to Google Calendar, and sends Telegram reminders for upcoming deadlines.
