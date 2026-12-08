@@ -82,7 +82,7 @@ SQLite (WAL mode, `better-sqlite3`) tracks seven tables:
 
 | Table | Purpose |
 |---|---|
-| `processed_emails` | Deduplication — prevents reprocessing the same email |
+| `processed_emails` | Deduplication — prevents reprocessing the same email; counts attempts so a failed email is retried |
 | `events` | Extracted calendar events + their Google Calendar IDs |
 | `action_items` | Extracted deadlines + their Google Calendar IDs |
 | `sent_reminders` | Which reminders were sent, and the Telegram message id of each |
@@ -104,7 +104,7 @@ Events and action items are written to Google Calendar via a service account. Ca
 
 ### Reminders
 
-A scheduler runs every N minutes and sends Telegram notifications for action items due within a configurable window and morning digests of same-day deadlines. Alerts are also sent on extraction failures and after 8 consecutive IMAP failures.
+A scheduler runs every N minutes and sends Telegram notifications for action items due within a configurable window and morning digests of same-day deadlines. Alerts are also sent when an email still fails after its last retry and after 8 consecutive IMAP failures.
 
 ### Telegram Feedback
 
@@ -135,6 +135,8 @@ the item is left untouched and the reply says so — a failure never silently de
 
 - Exponential backoff (1s → 4s → 16s) on all external calls
 - Orphaned event retry — DB records without `calendar_event_id` are retried each cycle
+- Failed email retry — an email whose parsing or extraction fails is retried on the next cycles, up to 3 attempts, before a Telegram alert; the email record and its events and action items are committed in one transaction, so a crash never leaves an email marked processed without its items
+- Request timeouts on every external call (Claude, Google Calendar, Telegram), with retries left to one layer so they do not multiply
 - Graceful shutdown on `SIGTERM`/`SIGINT` with IMAP disconnect and DB close, both failure-tolerant so a signal always exits 0
 - External watchdog — a dependency-free shell job alerts via Telegram if the daemon stops running or stops cycling
 - Optional healthchecks.io ping each cycle — alerts from off the machine when pings stop, or when a cycle reports failures

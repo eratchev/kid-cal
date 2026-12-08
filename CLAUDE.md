@@ -37,6 +37,8 @@ npm run logs:errors   # Errors only (level>=50), whole history
 - Deterministic iCalUID for idempotent calendar event creation
 - Duplicate detection (`src/extraction/dedup.ts`): same-day candidates → cheap title comparison → Claude identity judgement only when wording diverges; failures count as "not a duplicate"
 - Read-only IMAP: emails are never marked as read; dedup via DB `processed_emails` table + in-memory cache for non-school emails
+- Failed emails are retried on later cycles until `MAX_EMAIL_ATTEMPTS` (3, `processed_emails.attempt_count`); only the last failure alerts. The email record and its events/action items commit in one `StateManager.transaction`; calendar writes happen after it
+- School senders must pass DKIM or SPF aligned with the From domain, read from the topmost `Authentication-Results` header (`REQUIRE_SENDER_AUTH`, default on)
 - Orphaned calendar event retry: events and deadline-bearing action items with NULL `calendar_event_id` are retried each poll cycle (deadline-less action items never get a calendar event, so they are excluded)
 - Exponential backoff retry (1s, 4s, 16s) for external services (`withRetry` in `src/retry.ts`)
 - One IMAP session per poll cycle, closed right after the fetch: Yahoo drops idle sessions, which makes imapflow throw
