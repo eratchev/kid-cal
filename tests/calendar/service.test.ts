@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('../../src/config.js', () => ({
   getConfig: () => ({
@@ -124,10 +124,10 @@ describe('createCalendarEvent', () => {
 
     const insertCall = mockEventsInsert.mock.calls[0][0];
     expect(insertCall.requestBody.start.dateTime).toBe('2025-04-15T09:00:00');
-    expect(insertCall.requestBody.end.dateTime).toBeDefined();
-    // End should be 1 hour after start
-    const endDate = new Date(insertCall.requestBody.end.dateTime);
-    expect(endDate.getHours()).toBe(new Date('2025-04-15T09:00:00').getHours() + 1);
+    expect(insertCall.requestBody.end).toEqual({
+      dateTime: '2025-04-15T10:00:00',
+      timeZone: 'America/New_York',
+    });
   });
 
   it('throws when API returns no id', async () => {
@@ -250,5 +250,84 @@ describe('deleteCalendarEvent', () => {
     mockEventsDelete.mockRejectedValue(Object.assign(new Error('forbidden'), { status: 403 }));
 
     await expect(deleteCalendarEvent('cal-196')).rejects.toThrow('forbidden');
+  });
+});
+
+// The host's timezone must not leak into calendar dates. Adding a day with local setDate()
+// to a UTC-parsed date gave a zero-length all-day event on a spring-forward day under
+// America/New_York, and a timed event's default end was computed in host time.
+describe('calendar dates do not depend on the host timezone', () => {
+  const originalTz = process.env.TZ;
+
+  function useHostTimezone(tz: string): void {
+    process.env.TZ = tz;
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockEventsList.mockResolvedValue({ data: { items: [] } });
+    mockEventsInsert.mockResolvedValue({ data: { id: 'cal-id' } });
+  });
+
+  afterEach(() => {
+    if (originalTz === undefined) {
+      delete process.env.TZ;
+    } else {
+      process.env.TZ = originalTz;
+    }
+  });
+
+  it.each(['America/New_York', 'Pacific/Auckland', 'UTC'])(
+    'an all-day event on a DST change day ends the next day (host %s)',
+    async (tz) => {
+      useHostTimezone(tz);
+
+      await createCalendarEvent(makeEvent({ allDay: true, startDate: '2026-03-08', endDate: null }));
+
+      const insertCall = mockEventsInsert.mock.calls[0][0];
+      expect(insertCall.requestBody.start).toEqual({ date: '2026-03-08' });
+      expect(insertCall.requestBody.end).toEqual({ date: '2026-03-09' });
+    },
+  );
+
+  it.each(['America/New_York', 'Pacific/Auckland', 'UTC'])(
+    'an action item due on a DST change day ends the next day (host %s)',
+    async (tz) => {
+      useHostTimezone(tz);
+
+      await createActionItemReminder(makeActionItem({ deadline: '2026-03-08' }));
+
+      const insertCall = mockEventsInsert.mock.calls[0][0];
+      expect(insertCall.requestBody.start).toEqual({ date: '2026-03-08' });
+      expect(insertCall.requestBody.end).toEqual({ date: '2026-03-09' });
+    },
+  );
+
+  it('an all-day event at the end of a month ends on the 1st of the next', async () => {
+    useHostTimezone('America/New_York');
+
+    await createCalendarEvent(makeEvent({ allDay: true, startDate: '2026-02-28T00:00:00', endDate: null }));
+
+    expect(mockEventsInsert.mock.calls[0][0].requestBody.end).toEqual({ date: '2026-03-01' });
+  });
+
+  it('a timed event without an end defaults to one hour in the school timezone (host UTC)', async () => {
+    useHostTimezone('UTC');
+
+    await createCalendarEvent(makeEvent({ startDate: '2025-04-15T09:00:00', endDate: null }));
+
+    expect(mockEventsInsert.mock.calls[0][0].requestBody.end).toEqual({
+      dateTime: '2025-04-15T10:00:00',
+      timeZone: 'America/New_York',
+    });
+  });
+
+  it('a timed event starting just before spring-forward lasts one real hour', async () => {
+    useHostTimezone('UTC');
+
+    await createCalendarEvent(makeEvent({ startDate: '2026-03-08T01:30:00', endDate: null }));
+
+    // 01:30 EST + 1h = 03:30 EDT; the 02:00-03:00 wall-clock hour does not exist that night.
+    expect(mockEventsInsert.mock.calls[0][0].requestBody.end.dateTime).toBe('2026-03-08T03:30:00');
   });
 });
