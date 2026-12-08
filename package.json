@@ -24,7 +24,7 @@
     "dotenv": "^17.2.3",
     "googleapis": "^171.3.0",
     "html-to-text": "^9.0.5",
-    "imapflow": "^1.2.8",
+    "imapflow": "^2.12.2",
     "mailparser": "^3.9.3",
     "pino": "^10.3.0",
     "zod": "^4.3.6"
