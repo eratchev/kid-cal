@@ -62,6 +62,7 @@ sequenceDiagram
 `EmailPoller` connects via IMAP and fetches unseen messages each cycle. Read-only — emails are never marked as read or modified. Filtering is two-stage:
 
 - **Sender-level**: Only emails from configured school domains or addresses proceed to extraction. Non-school emails are cached in-memory to avoid re-checking them each cycle.
+- **Sender authentication**: The `From` header is free text, so on its own it lets anyone who knows the school's domain put events on the calendar (and spend API calls). A school-matched email must also carry an `Authentication-Results` header showing `dkim=pass` or `spf=pass` for a domain aligned with the `From` domain (equal to it, or a parent or subdomain). Only the topmost such header is trusted: it is added by your own mail provider on delivery, whereas any below it arrived with the message and could have been written by the sender. This does not defend against a compromised school mailbox, or against the mail provider itself. School mail that reaches you through a forwarder or relay that breaks both DKIM and SPF will be skipped with a warning in the log; set `REQUIRE_SENDER_AUTH=false` to fall back to `From`-only matching.
 - **Grade-level**: Claude is instructed to extract only content relevant to the child's grade (school-wide events and middle school transition content are also kept).
 
 ### Structured Extraction via Claude
@@ -201,6 +202,7 @@ cp .env.example .env
 | `IMAP_PASSWORD` | ✓ | Yahoo app password |
 | `SCHOOL_SENDER_DOMAINS` | ✓ | Comma-separated domains (e.g. `school.org`) |
 | `SCHOOL_SENDER_ADDRESSES` | | Comma-separated individual addresses |
+| `REQUIRE_SENDER_AUTH` | | Require an aligned DKIM/SPF pass for school senders (default: `true`; set `false` to opt out) |
 | `ANTHROPIC_API_KEY` | ✓ | Anthropic API key |
 | `CLAUDE_MODEL` | | Defaults to `claude-sonnet-5-5` |
 | `GOOGLE_SERVICE_ACCOUNT_EMAIL` | ✓ | Service account email |

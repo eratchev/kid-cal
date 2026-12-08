@@ -2,6 +2,8 @@ export interface ParsedEmail {
   messageId: string;
   from: string;
   fromDomain: string;
+  /** The topmost Authentication-Results header (added by our own mail provider), or null. */
+  authenticationResults: string | null;
   subject: string;
   date: Date;
   textBody: string;
