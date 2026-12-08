@@ -236,10 +236,18 @@ npm run logs:errors   # Every error in the log's history
 
 ## Daemon (macOS launchd)
 
+`com.kid-cal.plist` and `com.kid-cal-watchdog.plist` are templates: `__REPO_DIR__` and
+`__NODE_BIN__` stand for this checkout's absolute path and the `node` binary to run.
+`scripts/install-launchd.sh` fills them in (`NODE_BIN` defaults to the `node` on your `PATH`;
+with nvm, that is the version active in your shell), writes the result to
+`~/Library/LaunchAgents/`, and (re)loads it. Re-run it after moving the checkout or changing
+Node versions. An already-installed copy in `~/Library/LaunchAgents/` keeps working as is — it
+is only rewritten when you run the script.
+
 ```bash
-# Install
-cp com.kid-cal.plist ~/Library/LaunchAgents/
-launchctl load ~/Library/LaunchAgents/com.kid-cal.plist
+# Install (or reinstall) the daemon; omit the argument to install the watchdog too
+sh scripts/install-launchd.sh com.kid-cal
+NODE_BIN=/opt/homebrew/bin/node sh scripts/install-launchd.sh com.kid-cal   # pin a node binary
 
 # Start / stop / restart
 launchctl start com.kid-cal
@@ -340,9 +348,8 @@ when no school email arrives. Configure the check with a period matching `POLL_I
 time of ~15 minutes.
 
 ```bash
-# Install
-cp com.kid-cal-watchdog.plist ~/Library/LaunchAgents/
-launchctl load ~/Library/LaunchAgents/com.kid-cal-watchdog.plist
+# Install (renders the plist template; see Daemon (macOS launchd))
+sh scripts/install-launchd.sh com.kid-cal-watchdog
 
 # Run a check by hand
 sh scripts/kid-cal-watchdog.sh && echo "no problem detected"

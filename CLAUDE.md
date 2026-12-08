@@ -56,9 +56,8 @@ npm run logs:errors   # Errors only (level>=50), whole history
 ## Daemon (launchd)
 
 ```bash
-# Install
-cp com.kid-cal.plist ~/Library/LaunchAgents/
-launchctl load ~/Library/LaunchAgents/com.kid-cal.plist
+# Install — the plists are templates (__REPO_DIR__, __NODE_BIN__); this renders and loads them
+sh scripts/install-launchd.sh com.kid-cal
 
 # Start/stop/restart
 launchctl start com.kid-cal
@@ -120,8 +119,7 @@ External liveness check — the daemon cannot alert on failures that stop it fro
 
 ```bash
 # Install
-cp com.kid-cal-watchdog.plist ~/Library/LaunchAgents/
-launchctl load ~/Library/LaunchAgents/com.kid-cal-watchdog.plist
+sh scripts/install-launchd.sh com.kid-cal-watchdog
 
 # Run a check by hand
 sh scripts/kid-cal-watchdog.sh
