@@ -1,4 +1,5 @@
 import { createHash } from 'crypto';
+import { formatInTimeZone, fromZonedTime } from 'date-fns-tz';
 import { getConfig } from '../config.js';
 import { getLogger } from '../logger.js';
 import { getCalendarClient } from './auth.js';
@@ -8,6 +9,23 @@ const logger = getLogger();
 
 function emailSourceLine(subject: string): string {
   return `From Yahoo Mail: "${subject}"`;
+}
+
+/**
+ * The calendar day after `date` ('YYYY-MM-DD'). Pure UTC arithmetic: a local setDate() on a
+ * UTC-parsed date shifts by the host's offset and, across a DST change, can land on the same
+ * day and produce a zero-length all-day event.
+ */
+function nextDay(date: string): string {
+  const day = new Date(`${date}T00:00:00Z`);
+  day.setUTCDate(day.getUTCDate() + 1);
+  return day.toISOString().slice(0, 10);
+}
+
+/** One hour after a wall-clock start, as wall-clock time in the school's timezone. */
+function oneHourLater(start: string, timezone: string): string {
+  const end = new Date(fromZonedTime(start, timezone).getTime() + 60 * 60 * 1000);
+  return formatInTimeZone(end, timezone, "yyyy-MM-dd'T'HH:mm:ss");
 }
 
 /**
@@ -78,18 +96,14 @@ export async function createCalendarEvent(event: ExtractedEvent): Promise<string
     if (event.endDate) {
       eventBody.end = { date: event.endDate.split('T')[0] };
     } else {
-      const start = new Date(dateStr!);
-      start.setDate(start.getDate() + 1);
-      eventBody.end = { date: start.toISOString().split('T')[0] };
+      eventBody.end = { date: nextDay(dateStr!) };
     }
   } else {
     eventBody.start = { dateTime: event.startDate, timeZone: config.TIMEZONE };
     if (event.endDate) {
       eventBody.end = { dateTime: event.endDate, timeZone: config.TIMEZONE };
     } else {
-      const start = new Date(event.startDate);
-      start.setHours(start.getHours() + 1);
-      eventBody.end = { dateTime: start.toISOString(), timeZone: config.TIMEZONE };
+      eventBody.end = { dateTime: oneHourLater(event.startDate, config.TIMEZONE), timeZone: config.TIMEZONE };
     }
   }
 
@@ -124,9 +138,7 @@ export async function createActionItemReminder(item: ExtractedActionItem): Promi
   const calendar = getCalendarClient();
   const iCalUID = generateICalUID('act', item.sourceEmailId, item.title);
 
-  const dateStr = item.deadline.split('T')[0];
-  const endDate = new Date(dateStr!);
-  endDate.setDate(endDate.getDate() + 1);
+  const dateStr = item.deadline.split('T')[0]!;
 
   const priorityEmoji = item.priority === 'high' ? '🔴' : item.priority === 'medium' ? '🟡' : '🟢';
 
@@ -134,7 +146,7 @@ export async function createActionItemReminder(item: ExtractedActionItem): Promi
     summary: `${priorityEmoji} TODO: ${item.title}`,
     description: `${item.description}\n\nPriority: ${item.priority}\n${emailSourceLine(item.sourceEmailSubject)}`,
     start: { date: dateStr },
-    end: { date: endDate.toISOString().split('T')[0] },
+    end: { date: nextDay(dateStr) },
     iCalUID,
   };
 
