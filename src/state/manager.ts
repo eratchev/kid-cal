@@ -12,6 +12,13 @@ import type {
 import { formatInTimeZone, fromZonedTime } from 'date-fns-tz';
 import { getLogger } from '../logger.js';
 
+/**
+ * How many times an email is attempted before kid-cal gives up on it. A failure is usually
+ * transient (an API outage, a timeout), so a failed email is picked up again on the next poll
+ * cycle; the bound stops a permanently unprocessable email from burning API calls forever.
+ */
+export const MAX_EMAIL_ATTEMPTS = 3;
+
 export class StateManager {
   private db: Database.Database;
   private logger = getLogger();
@@ -20,19 +27,37 @@ export class StateManager {
     this.db = db;
   }
 
+  /** Whether an email is settled: processed successfully, or failed on every allowed attempt. */
   isProcessed(messageId: string): boolean {
-    const row = this.db.prepare(
-      'SELECT 1 FROM processed_emails WHERE message_id = ?'
-    ).get(messageId);
+    const row = this.db.prepare(`
+      SELECT 1 FROM processed_emails
+      WHERE message_id = ? AND (status = 'success' OR attempt_count >= ?)
+    `).get(messageId, MAX_EMAIL_ATTEMPTS);
     return !!row;
   }
 
-  saveProcessedEmail(email: StoredProcessedEmail): void {
-    this.db.prepare(`
-      INSERT OR REPLACE INTO processed_emails
+  /**
+   * Record the outcome of an attempt at an email and return how many attempts it has had.
+   *
+   * An upsert rather than INSERT OR REPLACE: REPLACE deletes the row first, which would lose
+   * the attempt count and trip the foreign keys of any events already saved against it.
+   */
+  saveProcessedEmail(email: StoredProcessedEmail): number {
+    const row = this.db.prepare(`
+      INSERT INTO processed_emails
         (message_id, "from", subject, processed_at, status, error_message, event_count, action_item_count)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(
+      ON CONFLICT(message_id) DO UPDATE SET
+        "from" = excluded."from",
+        subject = excluded.subject,
+        processed_at = excluded.processed_at,
+        status = excluded.status,
+        error_message = excluded.error_message,
+        event_count = excluded.event_count,
+        action_item_count = excluded.action_item_count,
+        attempt_count = attempt_count + 1
+      RETURNING attempt_count
+    `).get(
       email.messageId,
       email.from,
       email.subject,
@@ -41,7 +66,8 @@ export class StateManager {
       email.errorMessage,
       email.eventCount,
       email.actionItemCount,
-    );
+    ) as { attempt_count: number };
+    return row.attempt_count;
   }
 
   saveEvent(event: ExtractedEvent): StoredEvent {

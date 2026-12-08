@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import Database from 'better-sqlite3';
 import { initializeSchema } from '../../src/state/database.js';
-import { StateManager } from '../../src/state/manager.js';
+import { StateManager, MAX_EMAIL_ATTEMPTS } from '../../src/state/manager.js';
 import { formatInTimeZone } from 'date-fns-tz';
 
 // Mock config and logger before importing modules that use them
@@ -62,6 +62,55 @@ describe('StateManager', () => {
       });
 
       expect(manager.isProcessed('test-123')).toBe(true);
+    });
+
+    function saveFailed(messageId: string): number {
+      return manager.saveProcessedEmail({
+        messageId,
+        from: 'teacher@school.org',
+        subject: 'Field Trip',
+        processedAt: new Date().toISOString(),
+        status: 'failed',
+        errorMessage: 'Claude API timeout',
+        eventCount: 0,
+        actionItemCount: 0,
+      });
+    }
+
+    // A failed email must come back on the next cycle, or a transient outage loses it forever.
+    it('returns false for a failed email that still has attempts left', () => {
+      saveFailed('failed-1');
+
+      expect(manager.isProcessed('failed-1')).toBe(false);
+    });
+
+    it('counts each attempt at the same email', () => {
+      expect(saveFailed('failed-1')).toBe(1);
+      expect(saveFailed('failed-1')).toBe(2);
+    });
+
+    it('gives up on an email once it has failed MAX_EMAIL_ATTEMPTS times', () => {
+      for (let i = 0; i < MAX_EMAIL_ATTEMPTS; i++) {
+        saveFailed('failed-1');
+      }
+
+      expect(manager.isProcessed('failed-1')).toBe(true);
+    });
+
+    it('returns true once a previously failed email succeeds', () => {
+      saveFailed('failed-1');
+      manager.saveProcessedEmail({
+        messageId: 'failed-1',
+        from: 'teacher@school.org',
+        subject: 'Field Trip',
+        processedAt: new Date().toISOString(),
+        status: 'success',
+        errorMessage: null,
+        eventCount: 1,
+        actionItemCount: 0,
+      });
+
+      expect(manager.isProcessed('failed-1')).toBe(true);
     });
   });
 

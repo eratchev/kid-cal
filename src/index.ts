@@ -2,13 +2,14 @@ import { getConfig } from './config.js';
 import { getLogger } from './logger.js';
 import { getDatabase, closeDatabase, initializeSchema } from './state/database.js';
 import { runMigrations } from './state/migrations.js';
-import { StateManager } from './state/manager.js';
+import { StateManager, MAX_EMAIL_ATTEMPTS } from './state/manager.js';
 import { EmailPoller } from './email/poller.js';
 import type { RawEmail } from './email/poller.js';
 import { parseEmail } from './email/parser.js';
 import { isSchoolEmail, isBlockedSubject } from './email/filter.js';
 import { extractFromEmail } from './extraction/extractor.js';
 import { findDuplicate } from './extraction/dedup.js';
+import type { DuplicateCandidate } from './extraction/dedup.js';
 import { checkModelAvailable } from './extraction/model.js';
 import { createCalendarEvent, createActionItemReminder } from './calendar/service.js';
 import { checkAndSendReminders } from './reminders/scheduler.js';
@@ -25,6 +26,84 @@ const skippedNonSchoolIds = new Set<string>();
 /** Clear the skipped non-school IDs cache (used in tests). */
 export function clearSkippedNonSchoolIds(): void {
   skippedNonSchoolIds.clear();
+}
+
+/**
+ * Record a failed attempt at an email. The email is retried on later cycles until it has
+ * used up MAX_EMAIL_ATTEMPTS; only then is the parent alerted, so a brief outage that
+ * resolves itself on the next cycle does not page anyone.
+ */
+async function recordFailedEmail(
+  stateManager: StateManager,
+  email: { messageId: string; from: string; subject: string },
+  errorMessage: string,
+): Promise<void> {
+  const logger = getLogger();
+  const attempts = stateManager.saveProcessedEmail({
+    ...email,
+    processedAt: new Date().toISOString(),
+    status: 'failed',
+    errorMessage,
+    eventCount: 0,
+    actionItemCount: 0,
+  });
+
+  if (attempts < MAX_EMAIL_ATTEMPTS) {
+    logger.warn(
+      { messageId: email.messageId, subject: email.subject, attempts, errorMessage },
+      'Email failed — will retry next cycle',
+    );
+    return;
+  }
+
+  logger.error(
+    { messageId: email.messageId, subject: email.subject, attempts, errorMessage },
+    'Email failed on its last attempt — giving up',
+  );
+  try {
+    await sendNotification(
+      `⚠️ kid-cal: Giving up on "${email.subject}" (${email.from}) after ${attempts} failed attempts. Check logs.`
+    );
+  } catch {
+    // Best effort alert
+  }
+}
+
+/**
+ * The items not already saved — from an earlier email, or earlier in this one. Items accepted
+ * from this email are not in the database yet, so they join the candidates under negative ids
+ * that cannot collide with row ids.
+ */
+async function dropDuplicates<T extends { title: string; description: string }>(
+  items: T[],
+  dateOf: (item: T) => string | null,
+  savedOnSameDay: (item: T) => DuplicateCandidate[],
+  kind: string,
+): Promise<T[]> {
+  const logger = getLogger();
+  const dayOf = (item: T): string | null => dateOf(item)?.split('T')[0] ?? null;
+  const accepted: T[] = [];
+
+  for (const item of items) {
+    const day = dayOf(item);
+    const pending = day === null
+      ? []
+      : accepted
+        .filter((other) => dayOf(other) === day)
+        .map((other, index) => ({ id: -(index + 1), title: other.title, description: other.description }));
+
+    const duplicate = await findDuplicate(item, [...savedOnSameDay(item), ...pending]);
+    if (duplicate) {
+      logger.info(
+        { kind, title: item.title, date: dateOf(item), existingId: duplicate.id },
+        'Skipping duplicate (already exists from this or another email)',
+      );
+      continue;
+    }
+    accepted.push(item);
+  }
+
+  return accepted;
 }
 
 /** Process unseen emails. Returns how many school emails failed to process. */
@@ -53,6 +132,8 @@ export async function processEmails(
   }
 
   for (const raw of rawEmails) {
+    // The parsed Message-ID once parsing succeeds; it keys the processed_emails row.
+    let messageId = raw.messageId;
     try {
       // Skip non-school emails we've already seen
       if (skippedNonSchoolIds.has(raw.messageId)) {
@@ -61,6 +142,7 @@ export async function processEmails(
 
       // Parse
       const parsed = await parseEmail(raw);
+      messageId = parsed.messageId;
 
       // Dedup check
       if (stateManager.isProcessed(parsed.messageId)) {
@@ -95,90 +177,75 @@ export async function processEmails(
         'Claude extraction',
       );
 
-      // Save processed email record
-      const emailStatus = extraction.extractionFailed ? 'failed' : 'success';
-      const emailError = extraction.extractionFailed ? 'Claude extraction returned no parsed output' : null;
-      stateManager.saveProcessedEmail({
-        messageId: parsed.messageId,
-        from: parsed.from,
-        subject: parsed.subject,
-        processedAt: new Date().toISOString(),
-        status: emailStatus,
-        errorMessage: emailError,
-        eventCount: extraction.events.length,
-        actionItemCount: extraction.actionItems.length,
-      });
-
       if (extraction.extractionFailed) {
         failedCount++;
-        logger.warn(
-          { messageId: parsed.messageId, subject: parsed.subject },
-          'Extraction failed — email saved as failed',
+        await recordFailedEmail(
+          stateManager,
+          { messageId: parsed.messageId, from: parsed.from, subject: parsed.subject },
+          'Claude extraction returned no parsed output',
         );
+        continue;
+      }
+
+      // Cross-email dedup involves Claude calls, so it runs before the transaction below.
+      const newEvents = await dropDuplicates(
+        extraction.events,
+        (event) => event.startDate,
+        (event) => stateManager.getEventsOnDate(event.startDate),
+        'event',
+      );
+      const newActionItems = await dropDuplicates(
+        extraction.actionItems,
+        (item) => item.deadline,
+        (item) => stateManager.getActionItemsOnDate(item.deadline),
+        'action item',
+      );
+
+      // The email record and its items commit together: marking the email processed before
+      // its items were saved meant a crash in between lost them for good. Calendar writes
+      // come after; any that fail are picked up by retryOrphanedCalendarEvents.
+      const saved = stateManager.transaction(() => {
+        stateManager.saveProcessedEmail({
+          messageId: parsed.messageId,
+          from: parsed.from,
+          subject: parsed.subject,
+          processedAt: new Date().toISOString(),
+          status: 'success',
+          errorMessage: null,
+          eventCount: extraction.events.length,
+          actionItemCount: extraction.actionItems.length,
+        });
+        return {
+          events: newEvents.map((event) => ({ event, stored: stateManager.saveEvent(event) })),
+          actionItems: newActionItems.map((item) => ({ item, stored: stateManager.saveActionItem(item) })),
+        };
+      });
+
+      for (const { event, stored } of saved.events) {
         try {
-          await sendNotification(
-            `⚠️ kid-cal: Failed to extract events from "${parsed.subject}" (${parsed.from}). Check logs.`
+          const calendarId = await withRetry(
+            () => createCalendarEvent(event),
+            'Google Calendar create event',
           );
-        } catch {
-          // Best effort alert
+          stateManager.updateEventCalendarId(stored.id, calendarId);
+        } catch (calError) {
+          logger.error({ error: calError, title: event.title, eventId: stored.id },
+            'Failed to create calendar event (DB record saved without calendar ID)');
         }
       }
 
-      // Create calendar events (with cross-email dedup)
-      for (const event of extraction.events) {
+      for (const { item, stored } of saved.actionItems) {
         try {
-          const duplicate = await findDuplicate(event, stateManager.getEventsOnDate(event.startDate));
-          if (duplicate) {
-            logger.info(
-              { title: event.title, startDate: event.startDate, existingEventId: duplicate.id },
-              'Skipping duplicate event (already exists from another email)',
-            );
-            continue;
+          const calendarId = await withRetry(
+            () => createActionItemReminder(item),
+            'Google Calendar create action item',
+          );
+          if (calendarId) {
+            stateManager.updateActionItemCalendarId(stored.id, calendarId);
           }
-
-          const storedEvent = stateManager.saveEvent(event);
-          try {
-            const calendarId = await withRetry(
-              () => createCalendarEvent(event),
-              'Google Calendar create event',
-            );
-            stateManager.updateEventCalendarId(storedEvent.id, calendarId);
-          } catch (calError) {
-            logger.error({ error: calError, title: event.title, eventId: storedEvent.id },
-              'Failed to create calendar event (DB record saved without calendar ID)');
-          }
-        } catch (error) {
-          logger.error({ error, title: event.title }, 'Failed to save event');
-        }
-      }
-
-      // Create action item reminders on calendar (with cross-email dedup)
-      for (const item of extraction.actionItems) {
-        try {
-          const duplicate = await findDuplicate(item, stateManager.getActionItemsOnDate(item.deadline));
-          if (duplicate) {
-            logger.info(
-              { title: item.title, deadline: item.deadline, existingActionItemId: duplicate.id },
-              'Skipping duplicate action item (already exists from another email)',
-            );
-            continue;
-          }
-
-          const storedItem = stateManager.saveActionItem(item);
-          try {
-            const calendarId = await withRetry(
-              () => createActionItemReminder(item),
-              'Google Calendar create action item',
-            );
-            if (calendarId) {
-              stateManager.updateActionItemCalendarId(storedItem.id, calendarId);
-            }
-          } catch (calError) {
-            logger.error({ error: calError, title: item.title, actionItemId: storedItem.id },
-              'Failed to create action item calendar event (DB record saved without calendar ID)');
-          }
-        } catch (error) {
-          logger.error({ error, title: item.title }, 'Failed to save action item');
+        } catch (calError) {
+          logger.error({ error: calError, title: item.title, actionItemId: stored.id },
+            'Failed to create action item calendar event (DB record saved without calendar ID)');
         }
       }
 
@@ -193,22 +260,20 @@ export async function processEmails(
       );
     } catch (error) {
       failedCount++;
-      logger.error({ error, uid: raw.uid, messageId: raw.messageId }, 'Failed to process email');
+      logger.error({ error, uid: raw.uid, messageId }, 'Failed to process email');
 
-      // Record failure
       try {
-        stateManager.saveProcessedEmail({
-          messageId: raw.messageId,
-          from: raw.envelope.from[0]?.address ?? 'unknown',
-          subject: raw.envelope.subject,
-          processedAt: new Date().toISOString(),
-          status: 'failed',
-          errorMessage: error instanceof Error ? error.message : String(error),
-          eventCount: 0,
-          actionItemCount: 0,
-        });
-      } catch {
-        // Don't fail on failure recording
+        await recordFailedEmail(
+          stateManager,
+          {
+            messageId,
+            from: raw.envelope.from[0]?.address ?? 'unknown',
+            subject: raw.envelope.subject,
+          },
+          error instanceof Error ? error.message : String(error),
+        );
+      } catch (recordError) {
+        logger.error({ error: recordError, messageId }, 'Failed to record email failure');
       }
     }
   }
