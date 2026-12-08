@@ -18,7 +18,7 @@
   "type": "module",
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",
-    "better-sqlite3": "^12.6.2",
+    "better-sqlite3": "^13.2.0",
     "date-fns": "^4.4.0",
     "date-fns-tz": "^3.2.0",
     "dotenv": "^17.2.3",
