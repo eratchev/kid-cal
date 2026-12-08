@@ -65,9 +65,10 @@ vi.mock('../src/state/migrations.js', () => ({
   runMigrations: vi.fn(),
 }));
 
+import Database from 'better-sqlite3';
 import { processEmails, clearSkippedNonSchoolIds, shutdown, resetShutdownState } from '../src/index.js';
 import type { EmailPoller } from '../src/email/poller.js';
-import type { StateManager } from '../src/state/manager.js';
+import { StateManager, MAX_EMAIL_ATTEMPTS } from '../src/state/manager.js';
 
 function makePoller(overrides: Partial<EmailPoller> = {}): EmailPoller {
   return {
@@ -82,7 +83,8 @@ function makePoller(overrides: Partial<EmailPoller> = {}): EmailPoller {
 function makeStateManager(overrides: Record<string, unknown> = {}): StateManager {
   return {
     isProcessed: vi.fn().mockReturnValue(false),
-    saveProcessedEmail: vi.fn(),
+    saveProcessedEmail: vi.fn().mockReturnValue(1),
+    transaction: vi.fn((fn: () => unknown) => fn()),
     saveEvent: vi.fn().mockReturnValue({ id: 1 }),
     saveActionItem: vi.fn().mockReturnValue({ id: 1 }),
     updateEventCalendarId: vi.fn(),
@@ -213,7 +215,14 @@ describe('processEmails', () => {
     expect(mockExtractFromEmail).not.toHaveBeenCalled();
   });
 
-  it('sends SMS alert on extraction failure', async () => {
+  const failedExtraction = {
+    events: [],
+    actionItems: [],
+    summary: '',
+    extractionFailed: true,
+  };
+
+  it('records a failed extraction for retry without alerting', async () => {
     const poller = makePoller({
       fetchUnseen: vi.fn().mockResolvedValue([rawEmail]),
     });
@@ -221,12 +230,7 @@ describe('processEmails', () => {
 
     mockParseEmail.mockResolvedValue(parsedEmail);
     mockIsSchoolEmail.mockReturnValue(true);
-    mockExtractFromEmail.mockResolvedValue({
-      events: [],
-      actionItems: [],
-      summary: '',
-      extractionFailed: true,
-    });
+    mockExtractFromEmail.mockResolvedValue(failedExtraction);
 
     const failed = await processEmails(poller, sm);
 
@@ -235,7 +239,25 @@ describe('processEmails', () => {
       status: 'failed',
       errorMessage: 'Claude extraction returned no parsed output',
     }));
-    expect(mockSendNotification).toHaveBeenCalledWith(expect.stringContaining('Failed to extract'));
+    expect(mockSendNotification).not.toHaveBeenCalled();
+  });
+
+  it('alerts when an extraction fails on its last allowed attempt', async () => {
+    const poller = makePoller({
+      fetchUnseen: vi.fn().mockResolvedValue([rawEmail]),
+    });
+    const sm = makeStateManager({
+      saveProcessedEmail: vi.fn().mockReturnValue(MAX_EMAIL_ATTEMPTS),
+    });
+
+    mockParseEmail.mockResolvedValue(parsedEmail);
+    mockIsSchoolEmail.mockReturnValue(true);
+    mockExtractFromEmail.mockResolvedValue(failedExtraction);
+
+    await processEmails(poller, sm);
+
+    expect(mockSendNotification).toHaveBeenCalledWith(expect.stringContaining('Giving up'));
+    expect(mockSendNotification).toHaveBeenCalledWith(expect.stringContaining('Field Trip'));
   });
 
   // An IMAP session left open between cycles is dropped by the server while idle, and
@@ -323,6 +345,21 @@ describe('processEmails', () => {
       status: 'failed',
       errorMessage: 'parse error',
     }));
+  });
+
+  it('alerts when an email throws on its last allowed attempt', async () => {
+    const poller = makePoller({
+      fetchUnseen: vi.fn().mockResolvedValue([rawEmail]),
+    });
+    const sm = makeStateManager({
+      saveProcessedEmail: vi.fn().mockReturnValue(MAX_EMAIL_ATTEMPTS),
+    });
+
+    mockParseEmail.mockRejectedValue(new Error('parse error'));
+
+    await processEmails(poller, sm);
+
+    expect(mockSendNotification).toHaveBeenCalledWith(expect.stringContaining('Giving up'));
   });
 
   it('handles action item calendar failure gracefully', async () => {
@@ -423,6 +460,96 @@ describe('processEmails', () => {
     await processEmails(poller, sm);
 
     expect(sm.updateActionItemCalendarId).not.toHaveBeenCalled();
+  });
+});
+
+// Runs the pipeline against a real database, so the atomicity of the email record and its
+// items is checked against SQLite rather than against a mock's idea of a transaction.
+describe('processEmails persistence', () => {
+  let db: Database.Database;
+  let sm: StateManager;
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    clearSkippedNonSchoolIds();
+    mockFindDuplicate.mockResolvedValue(null);
+    mockParseEmail.mockResolvedValue(parsedEmail);
+    mockIsSchoolEmail.mockReturnValue(true);
+    mockExtractFromEmail.mockResolvedValue(extraction);
+    mockCreateCalendarEvent.mockResolvedValue('cal-id-1');
+    mockCreateActionItemReminder.mockResolvedValue('cal-id-2');
+
+    const { initializeSchema } = await vi.importActual<typeof import('../src/state/database.js')>(
+      '../src/state/database.js',
+    );
+    db = new Database(':memory:');
+    db.pragma('foreign_keys = ON');
+    initializeSchema(db);
+    sm = new StateManager(db);
+  });
+
+  afterEach(() => {
+    db.close();
+  });
+
+  function count(table: string): number {
+    return (db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n;
+  }
+
+  it('saves the email record together with its events and action items', async () => {
+    await processEmails(makePoller({ fetchUnseen: vi.fn().mockResolvedValue([rawEmail]) }), sm);
+
+    expect(sm.isProcessed('msg-1')).toBe(true);
+    expect(count('events')).toBe(1);
+    expect(count('action_items')).toBe(1);
+  });
+
+  // Marking the email processed before its items were saved meant a crash in between lost
+  // them for good: the next cycle skipped the email as already processed.
+  it('leaves the email retryable when saving one of its items fails', async () => {
+    vi.spyOn(sm, 'saveActionItem').mockImplementation(() => {
+      throw new Error('disk I/O error');
+    });
+
+    const failed = await processEmails(
+      makePoller({ fetchUnseen: vi.fn().mockResolvedValue([rawEmail]) }),
+      sm,
+    );
+
+    expect(failed).toBe(1);
+    expect(count('events')).toBe(0);
+    expect(sm.isProcessed('msg-1')).toBe(false);
+    expect(mockCreateCalendarEvent).not.toHaveBeenCalled();
+  });
+
+  it('does not save the same event twice when one email lists it twice', async () => {
+    const event = extraction.events[0]!;
+    mockExtractFromEmail.mockResolvedValue({ ...extraction, events: [event, { ...event }] });
+    mockFindDuplicate.mockImplementation(
+      async (incoming: { title: string }, candidates: { title: string }[]) =>
+        candidates.find((c) => c.title === incoming.title) ?? null,
+    );
+
+    await processEmails(makePoller({ fetchUnseen: vi.fn().mockResolvedValue([rawEmail]) }), sm);
+
+    expect(count('events')).toBe(1);
+  });
+
+  it('retries a failed email on the next cycle, then gives up', async () => {
+    mockExtractFromEmail.mockRejectedValue(new Error('Claude API timeout'));
+    vi.useFakeTimers();
+    const poller = makePoller({ fetchUnseen: vi.fn().mockResolvedValue([rawEmail]) });
+
+    for (let attempt = 1; attempt <= MAX_EMAIL_ATTEMPTS + 1; attempt++) {
+      const cycle = processEmails(poller, sm);
+      await vi.advanceTimersByTimeAsync(50000);
+      await cycle;
+    }
+    vi.useRealTimers();
+
+    // withRetry makes four calls per attempt; the cycle after the last attempt makes none.
+    expect(mockExtractFromEmail).toHaveBeenCalledTimes(MAX_EMAIL_ATTEMPTS * 4);
+    expect(mockSendNotification).toHaveBeenCalledTimes(1);
   });
 });
 

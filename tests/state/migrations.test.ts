@@ -82,7 +82,7 @@ describe('runMigrations', () => {
     runMigrations(db);
 
     const version = db.prepare('SELECT MAX(version) as version FROM schema_version').get() as { version: number };
-    expect(version.version).toBe(3);
+    expect(version.version).toBe(4);
 
     db.close();
   });
@@ -95,18 +95,18 @@ describe('runMigrations', () => {
     runMigrations(db);
 
     const version = db.prepare('SELECT MAX(version) as version FROM schema_version').get() as { version: number };
-    expect(version.version).toBe(3);
+    expect(version.version).toBe(4);
 
     db.close();
   });
 });
 
-describe('migration 3 — Telegram feedback', () => {
-  function columns(db: Database.Database, table: string): string[] {
-    return (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[])
-      .map((c) => c.name);
-  }
+function columns(db: Database.Database, table: string): string[] {
+  return (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[])
+    .map((c) => c.name);
+}
 
+describe('migration 3 — Telegram feedback', () => {
   it('upgrades a version 2 database in place', () => {
     const db = makeV2Database();
 
@@ -117,10 +117,6 @@ describe('migration 3 — Telegram feedback', () => {
     expect(columns(db, 'extraction_rules')).toContain('rule');
     expect(columns(db, 'feedback')).toContain('telegram_update_id');
     expect(columns(db, 'app_state')).toContain('value');
-
-    const version = db.prepare('SELECT MAX(version) as version FROM schema_version').get() as
-      { version: number };
-    expect(version.version).toBe(3);
 
     db.close();
   });
@@ -139,6 +135,35 @@ describe('migration 3 — Telegram feedback', () => {
     const row = db.prepare('SELECT title, dismissed_at FROM events').get() as
       { title: string; dismissed_at: string | null };
     expect(row).toEqual({ title: 'Picture Day', dismissed_at: null });
+
+    db.close();
+  });
+});
+
+describe('migration 4 — email retry attempts', () => {
+  it('adds attempt_count and brings the database to version 4', () => {
+    const db = makeV2Database();
+
+    runMigrations(db);
+
+    expect(columns(db, 'processed_emails')).toContain('attempt_count');
+    const version = db.prepare('SELECT MAX(version) as version FROM schema_version').get() as
+      { version: number };
+    expect(version.version).toBe(4);
+
+    db.close();
+  });
+
+  it('counts an existing row as one attempt', () => {
+    const db = makeV2Database();
+    db.prepare(`
+      INSERT INTO processed_emails (message_id, "from", subject, status) VALUES ('m1', 'a@b.c', 'S', 'failed')
+    `).run();
+
+    runMigrations(db);
+
+    const row = db.prepare('SELECT attempt_count FROM processed_emails').get() as { attempt_count: number };
+    expect(row.attempt_count).toBe(1);
 
     db.close();
   });

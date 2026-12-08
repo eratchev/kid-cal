@@ -50,6 +50,13 @@ const migrations: Migration[] = [
       `);
     },
   },
+  {
+    version: 4,
+    description: 'Count processing attempts so failed emails are retried a bounded number of times',
+    up: (db) => {
+      db.exec('ALTER TABLE processed_emails ADD COLUMN attempt_count INTEGER NOT NULL DEFAULT 1');
+    },
+  },
 ];
 
 export function runMigrations(db: Database.Database): void {

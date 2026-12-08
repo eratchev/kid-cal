@@ -41,7 +41,8 @@ export function initializeSchema(db: Database.Database): void {
       status TEXT NOT NULL CHECK (status IN ('success', 'failed')),
       error_message TEXT,
       event_count INTEGER NOT NULL DEFAULT 0,
-      action_item_count INTEGER NOT NULL DEFAULT 0
+      action_item_count INTEGER NOT NULL DEFAULT 0,
+      attempt_count INTEGER NOT NULL DEFAULT 1
     );
 
     CREATE TABLE IF NOT EXISTS events (
@@ -112,7 +113,7 @@ export function initializeSchema(db: Database.Database): void {
   const hasVersion1 = db.prepare('SELECT version FROM schema_version WHERE version = 1').get();
   if (!hasVersion1) {
     const record = db.prepare('INSERT INTO schema_version (version) VALUES (?)');
-    for (const version of [1, 2, 3]) {
+    for (const version of [1, 2, 3, 4]) {
       record.run(version);
     }
   }
