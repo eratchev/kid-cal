@@ -14,6 +14,13 @@ export interface RawEmail {
   source: Buffer;
 }
 
+/** imapflow 2 returns the raw header string when it cannot parse the Date header. */
+function parseEnvelopeDate(value: Date | string | undefined): Date | undefined {
+  if (value === undefined) return undefined;
+  const date = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(date.getTime()) ? undefined : date;
+}
+
 export class EmailPoller {
   private client: ImapFlow | null = null;
   private logger = getLogger();
@@ -63,8 +70,9 @@ export class EmailPoller {
         }
 
         const fromAddr = envelope.from?.[0];
+        const date = parseEnvelopeDate(envelope.date);
         const messageId = envelope.messageId ||
-          `${this.config.IMAP_USER}:${msg.uid}:${envelope.date?.toISOString() ?? 'unknown'}`;
+          `${this.config.IMAP_USER}:${msg.uid}:${date?.toISOString() ?? 'unknown'}`;
 
         emails.push({
           uid: msg.uid,
@@ -75,7 +83,7 @@ export class EmailPoller {
               address: f.address,
             })) ?? [],
             subject: envelope.subject ?? '(no subject)',
-            date: envelope.date ?? new Date(),
+            date: date ?? new Date(),
           },
           source: msg.source,
         });
