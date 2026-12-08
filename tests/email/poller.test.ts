@@ -122,6 +122,38 @@ describe('EmailPoller', () => {
       expect(emails).toHaveLength(1);
       expect(emails[0].messageId).toBe(`testuser@test.com:42:${date.toISOString()}`);
     });
+
+    it('parses envelope dates that imapflow returns as strings', async () => {
+      await poller.connect();
+
+      mockFetch.mockReturnValue((async function* () {
+        yield {
+          uid: 43,
+          envelope: { from: [], subject: 'Test', date: 'Tue, 01 Apr 2025 00:00:00 +0000' },
+          source: Buffer.from('data'),
+        };
+      })());
+
+      const emails = await poller.fetchUnseen();
+      expect(emails[0].envelope.date).toEqual(new Date('2025-04-01T00:00:00Z'));
+      expect(emails[0].messageId).toBe('testuser@test.com:43:2025-04-01T00:00:00.000Z');
+    });
+
+    it('treats an unparseable envelope date as missing', async () => {
+      await poller.connect();
+
+      mockFetch.mockReturnValue((async function* () {
+        yield {
+          uid: 44,
+          envelope: { from: [], subject: 'Test', date: 'not a date' },
+          source: Buffer.from('data'),
+        };
+      })());
+
+      const emails = await poller.fetchUnseen();
+      expect(emails[0].messageId).toBe('testuser@test.com:44:unknown');
+      expect(Number.isNaN(emails[0].envelope.date.getTime())).toBe(false);
+    });
   });
 
   describe('disconnect', () => {
