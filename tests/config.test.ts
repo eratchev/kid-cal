@@ -1,5 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+// Mock dotenv/config to prevent actual .env loading
+vi.mock('dotenv/config', () => ({}));
+
 // We need to test getConfig fresh each time, so we use dynamic import with resetModules
 describe('getConfig', () => {
   const validEnv = {
@@ -16,8 +19,6 @@ describe('getConfig', () => {
 
   beforeEach(() => {
     vi.resetModules();
-    // Mock dotenv/config to prevent actual .env loading
-    vi.mock('dotenv/config', () => ({}));
   });
 
   it('parses valid env successfully', async () => {
