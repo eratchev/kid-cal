@@ -1,7 +1,7 @@
 {
   "name": "kid-cal",
   "version": "1.0.0",
-  "description": "School email → calendar + SMS reminder daemon",
+  "description": "School email → Google Calendar + Telegram reminder daemon",
   "main": "dist/index.js",
   "scripts": {
     "build": "tsc",
@@ -14,7 +14,7 @@
   },
   "keywords": [],
   "author": "",
-  "license": "ISC",
+  "license": "MIT",
   "type": "module",
   "dependencies": {
     "@anthropic-ai/sdk": "^0.73.0",
