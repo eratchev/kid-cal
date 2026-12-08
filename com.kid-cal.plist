@@ -7,12 +7,12 @@
 
     <key>ProgramArguments</key>
     <array>
-        <string>/Users/evgueni/.nvm/versions/node/v24.1.0/bin/node</string>
+        <string>__NODE_BIN__</string>
         <string>dist/index.js</string>
     </array>
 
     <key>WorkingDirectory</key>
-    <string>/Users/evgueni/repos/personal/kid-cal</string>
+    <string>__REPO_DIR__</string>
 
     <key>RunAtLoad</key>
     <true/>
@@ -24,10 +24,10 @@
     </dict>
 
     <key>StandardOutPath</key>
-    <string>/Users/evgueni/repos/personal/kid-cal/kid-cal.log</string>
+    <string>__REPO_DIR__/kid-cal.log</string>
 
     <key>StandardErrorPath</key>
-    <string>/Users/evgueni/repos/personal/kid-cal/kid-cal-error.log</string>
+    <string>__REPO_DIR__/kid-cal-error.log</string>
 
     <key>EnvironmentVariables</key>
     <dict>

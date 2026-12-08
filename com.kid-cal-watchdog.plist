@@ -8,11 +8,11 @@
     <key>ProgramArguments</key>
     <array>
         <string>/bin/sh</string>
-        <string>/Users/evgueni/repos/personal/kid-cal/scripts/kid-cal-watchdog.sh</string>
+        <string>__REPO_DIR__/scripts/kid-cal-watchdog.sh</string>
     </array>
 
     <key>WorkingDirectory</key>
-    <string>/Users/evgueni/repos/personal/kid-cal</string>
+    <string>__REPO_DIR__</string>
 
     <key>RunAtLoad</key>
     <true/>
@@ -21,9 +21,9 @@
     <integer>900</integer>
 
     <key>StandardOutPath</key>
-    <string>/Users/evgueni/repos/personal/kid-cal/kid-cal-watchdog.log</string>
+    <string>__REPO_DIR__/kid-cal-watchdog.log</string>
     <key>StandardErrorPath</key>
-    <string>/Users/evgueni/repos/personal/kid-cal/kid-cal-watchdog.log</string>
+    <string>__REPO_DIR__/kid-cal-watchdog.log</string>
 
     <key>EnvironmentVariables</key>
     <dict>
