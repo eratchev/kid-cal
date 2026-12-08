@@ -4,6 +4,9 @@ import type { TelegramReply } from '../types.js';
 
 const logger = getLogger();
 
+/** Upper bound on a Telegram API call; fetch otherwise has no timeout at all. */
+const REQUEST_TIMEOUT_MS = 10_000;
+
 export async function sendNotification(body: string): Promise<string | null> {
   const config = getConfig();
 
@@ -17,6 +20,7 @@ export async function sendNotification(body: string): Promise<string | null> {
           chat_id: config.TELEGRAM_CHAT_ID,
           text: body,
         }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       },
     );
 
@@ -68,6 +72,7 @@ export async function fetchReplies(offset: number): Promise<TelegramReply[]> {
         timeout: 0,
         allowed_updates: ['message'],
       }),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     },
   );
 

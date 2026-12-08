@@ -27,10 +27,16 @@ describe('getCalendarClient', () => {
     vi.clearAllMocks();
   });
 
-  it('returns a calendar client', () => {
+  // Every calendar write goes through withRetry; the client's own retries would multiply it.
+  it('returns a calendar client with a request timeout, leaving retries to withRetry', () => {
     const client = getCalendarClient();
     expect(client).toBeDefined();
-    expect(mockCalendar).toHaveBeenCalledWith({ version: 'v3', auth: expect.anything() });
+    expect(mockCalendar).toHaveBeenCalledWith({
+      version: 'v3',
+      auth: expect.anything(),
+      timeout: expect.any(Number),
+      retry: false,
+    });
   });
 
   it('caches on second call', () => {

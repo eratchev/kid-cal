@@ -1,7 +1,7 @@
-import Anthropic from '@anthropic-ai/sdk';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import { z } from 'zod';
 import { getConfig } from '../config.js';
+import { getAnthropicClient } from './client.js';
 import { getLogger } from '../logger.js';
 
 /**
@@ -68,15 +68,6 @@ const duplicateVerdictSchema = z.object({
     .describe('The id of the candidate describing the same real-world item, or null if none do'),
 });
 
-let _client: Anthropic | null = null;
-
-function getClient(): Anthropic {
-  if (!_client) {
-    _client = new Anthropic({ apiKey: getConfig().ANTHROPIC_API_KEY });
-  }
-  return _client;
-}
-
 const SYSTEM_PROMPT = `You decide whether a newly extracted school calendar item duplicates one already saved.
 
 All candidates are already known to fall on the same date as the new item, so judge identity only.
@@ -133,7 +124,7 @@ export async function findDuplicate<T extends DuplicateCandidate>(
   const config = getConfig();
 
   try {
-    const message = await getClient().messages.parse({
+    const message = await getAnthropicClient().messages.parse({
       model: config.CLAUDE_MODEL,
       max_tokens: 256,
       system: SYSTEM_PROMPT,

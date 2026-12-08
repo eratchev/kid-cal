@@ -44,6 +44,7 @@ describe('sendNotification', () => {
           chat_id: '123456789',
           text: 'Test message',
         }),
+        signal: expect.any(AbortSignal),
       },
     );
   });
@@ -97,6 +98,7 @@ describe('fetchReplies', () => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ offset: 55, timeout: 0, allowed_updates: ['message'] }),
+        signal: expect.any(AbortSignal),
       },
     );
   });
