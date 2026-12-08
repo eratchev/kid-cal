@@ -22,7 +22,7 @@
     "date-fns": "^4.4.0",
     "date-fns-tz": "^3.2.0",
     "dotenv": "^17.2.3",
-    "googleapis": "^171.3.0",
+    "googleapis": "^191.0.0",
     "html-to-text": "^9.0.5",
     "imapflow": "^2.12.2",
     "mailparser": "^3.9.3",
