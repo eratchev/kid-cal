@@ -215,6 +215,46 @@ describe('processEmails', () => {
     expect(mockExtractFromEmail).not.toHaveBeenCalled();
   });
 
+  it('does not re-parse a non-school email it has already seen', async () => {
+    const poller = makePoller({ fetchUnseen: vi.fn().mockResolvedValue([rawEmail]) });
+    mockParseEmail.mockResolvedValue(parsedEmail);
+    mockIsSchoolEmail.mockReturnValue(false);
+
+    await processEmails(poller, makeStateManager());
+    await processEmails(poller, makeStateManager());
+
+    expect(mockParseEmail).toHaveBeenCalledTimes(1);
+  });
+
+  // The cache would otherwise grow for the life of the process. Only emails still unseen in
+  // the inbox can come back, so anything that has left the unseen set is forgotten.
+  it('forgets skipped emails once they are no longer unseen', async () => {
+    const fetchUnseen = vi.fn()
+      .mockResolvedValueOnce([rawEmail])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([rawEmail]);
+    const poller = makePoller({ fetchUnseen });
+    mockParseEmail.mockResolvedValue(parsedEmail);
+    mockIsSchoolEmail.mockReturnValue(false);
+
+    for (let cycle = 0; cycle < 3; cycle++) {
+      await processEmails(poller, makeStateManager());
+    }
+
+    expect(mockParseEmail).toHaveBeenCalledTimes(2);
+  });
+
+  it('caches a skipped email under the id it is looked up by', async () => {
+    const poller = makePoller({ fetchUnseen: vi.fn().mockResolvedValue([rawEmail]) });
+    mockParseEmail.mockResolvedValue({ ...parsedEmail, messageId: '<parsed-id@school.org>' });
+    mockIsSchoolEmail.mockReturnValue(false);
+
+    await processEmails(poller, makeStateManager());
+    await processEmails(poller, makeStateManager());
+
+    expect(mockParseEmail).toHaveBeenCalledTimes(1);
+  });
+
   const failedExtraction = {
     events: [],
     actionItems: [],

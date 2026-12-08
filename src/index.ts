@@ -20,7 +20,8 @@ import { pingHealthcheck } from './healthcheck.js';
 import { withRetry } from './retry.js';
 import { pathToFileURL } from 'url';
 
-// Track non-school email message IDs to avoid re-parsing them every cycle
+// Raw message IDs of unseen emails already skipped as non-school or blocked, so they are not
+// re-parsed every cycle. Pruned to the current unseen set each cycle, which bounds its size.
 const skippedNonSchoolIds = new Set<string>();
 
 /** Clear the skipped non-school IDs cache (used in tests). */
@@ -131,6 +132,11 @@ export async function processEmails(
     }
   }
 
+  const unseenIds = new Set(rawEmails.map((raw) => raw.messageId));
+  for (const id of skippedNonSchoolIds) {
+    if (!unseenIds.has(id)) skippedNonSchoolIds.delete(id);
+  }
+
   for (const raw of rawEmails) {
     // The parsed Message-ID once parsing succeeds; it keys the processed_emails row.
     let messageId = raw.messageId;
@@ -152,7 +158,7 @@ export async function processEmails(
 
       // Filter — skip non-school emails without marking them as read
       if (!isSchoolEmail(parsed)) {
-        skippedNonSchoolIds.add(parsed.messageId);
+        skippedNonSchoolIds.add(raw.messageId);
         continue;
       }
 
@@ -162,7 +168,7 @@ export async function processEmails(
           { messageId: parsed.messageId, subject: parsed.subject },
           'Email skipped (blocked subject keyword)',
         );
-        skippedNonSchoolIds.add(parsed.messageId);
+        skippedNonSchoolIds.add(raw.messageId);
         continue;
       }
 
