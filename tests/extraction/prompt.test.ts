@@ -27,7 +27,23 @@ describe('buildSystemPrompt', () => {
   it('includes the child grade in filtering instructions', () => {
     const prompt = buildSystemPrompt('5');
     expect(prompt).toContain('grade 5');
-    expect(prompt).toContain('middle school');
+  });
+
+  // The school-level line was hardcoded to middle school (grades 6-8), which told Claude to
+  // keep middle-school items for an elementary or high-school child.
+  it.each([
+    ['K', 'elementary school students generally (grades K-5)'],
+    ['3', 'elementary school students generally (grades K-5)'],
+    ['5', 'elementary school students generally (grades K-5)'],
+    ['6', 'middle school students generally (grades 6-8)'],
+    ['8', 'middle school students generally (grades 6-8)'],
+    ['10', 'high school students generally (grades 9-12)'],
+  ])('derives the school level from grade %s', (grade, expected) => {
+    expect(buildSystemPrompt(grade)).toContain(expected);
+  });
+
+  it.each(['pre-K', '', '13'])('leaves out the school-level line for grade "%s"', (grade) => {
+    expect(buildSystemPrompt(grade)).not.toContain('students generally');
   });
 
   it('uses the provided grade value', () => {
