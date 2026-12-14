@@ -1,0 +1,171 @@
+import { differenceInCalendarDays, parseISO } from 'date-fns';
+import { formatInTimeZone, fromZonedTime } from 'date-fns-tz';
+import { TELEGRAM_MAX_LENGTH } from '../reminders/telegram.js';
+import type { ToddleAssignment, ToddleItemHistory, ToddleKind, ToddleRule } from '../types.js';
+
+/** "Coming up" counts pending work due within this many days. */
+const DUE_SOON_DAYS = 3;
+
+const KIND_LABELS: Record<ToddleKind, string> = {
+  online_submission: 'online',
+  in_class: 'handed in offline',
+  unclear: 'kind unclear',
+};
+
+export type DigestResult =
+  | { ok: false; reason: 'empty_read' }
+  | { ok: true; text: string; numbers: { number: number; toddleId: string }[] };
+
+interface DigestInput {
+  assignments: ToddleAssignment[];
+  history: Map<string, ToddleItemHistory>;
+  rules: ToddleRule[];
+  now: Date;
+  timezone: string;
+}
+
+/** The calendar day (yyyy-MM-dd) an ISO date or date-time falls on in `timezone`. */
+function localDay(iso: string, timezone: string): string {
+  return /^\d{4}-\d{2}-\d{2}$/.test(iso) ? iso : formatInTimeZone(new Date(iso), timezone, 'yyyy-MM-dd');
+}
+
+function showDay(day: string, timezone: string): string {
+  return formatInTimeZone(fromZonedTime(`${day}T12:00:00`, timezone), timezone, 'EEE, MMM d');
+}
+
+function daysOverdue(item: ToddleAssignment, today: string, timezone: string): number {
+  if (!item.dueDate) return 0;
+  return differenceInCalendarDays(parseISO(today), parseISO(localDay(item.dueDate, timezone)));
+}
+
+/** The rule that hides an overdue item, if any. Kind rules never act on a guessed kind. */
+function hidingRule(item: ToddleAssignment, rules: ToddleRule[], days: number): ToddleRule | undefined {
+  return rules.find((rule) => {
+    switch (rule.type) {
+      case 'class':
+        return item.className.trim().toLowerCase() === rule.value.trim().toLowerCase();
+      case 'kind':
+        // Rules only ever name a kind Toddle supplies, so a guessed ("unclear") kind never matches.
+        return item.kind === rule.value;
+      case 'min_days':
+        return days < Number(rule.value);
+    }
+  });
+}
+
+/** Items in class order (alphabetical), then by due date and title within a class. */
+function byClass(items: ToddleAssignment[]): ToddleAssignment[] {
+  return [...items].sort((a, b) =>
+    a.className.localeCompare(b.className)
+    || (a.dueDate ?? '').localeCompare(b.dueDate ?? '')
+    || a.title.localeCompare(b.title));
+}
+
+/**
+ * Turn one successful Toddle read into the digest text and the item numbers it shows.
+ *
+ * A read with no assignments in any status is reported as a failure: an empty list far more
+ * often means Toddle changed or the session loaded a blank page than that a child has no work,
+ * and a false "nothing overdue" is the one outcome this digest must never produce.
+ */
+/** Room kept for the "…and N more not shown" line when the overdue list is cut short. */
+const MORE_LINE_RESERVE = 80;
+
+export function buildDigest({ assignments, history, rules, now, timezone }: DigestInput): DigestResult {
+  if (assignments.length === 0) return { ok: false, reason: 'empty_read' };
+
+  const today = formatInTimeZone(now, timezone, 'yyyy-MM-dd');
+  const fresh: ToddleAssignment[] = [];
+  const still: ToddleAssignment[] = [];
+  const hidden: string[] = [];
+
+  for (const item of assignments.filter((a) => a.status === 'overdue')) {
+    const past = history.get(item.toddleId);
+    if (past?.dismissedAt) {
+      hidden.push(`${item.title} (dismissed)`);
+    } else if (hidingRule(item, rules, daysOverdue(item, today, timezone))) {
+      hidden.push(`${item.title} (rule)`);
+    } else if (past?.firstSeenOverdueAt) {
+      still.push(item);
+    } else {
+      fresh.push(item);
+    }
+  }
+
+  const dueSoon = assignments.filter((a) => {
+    if (a.status !== 'pending' || !a.dueDate) return false;
+    const ahead = differenceInCalendarDays(parseISO(localDay(a.dueDate, timezone)), parseISO(today));
+    return ahead >= 0 && ahead <= DUE_SOON_DAYS;
+  }).length;
+  const counts = [`Coming up: ${dueSoon} due in the next ${DUE_SOON_DAYS} days.`];
+  // With no history (the first digest) there is nothing to compare against.
+  if (history.size > 0) {
+    const completedSince = assignments.filter((a) => {
+      const before = history.get(a.toddleId)?.lastStatus;
+      return a.status === 'completed' && before !== undefined && before !== 'completed';
+    }).length;
+    counts.push(`Completed since last digest: ${completedSince}.`);
+  }
+  const countsLine = `\n\n${counts.join(' ')}`;
+
+  const flagged = fresh.length + still.length;
+  const footer = flagged > 0
+    ? '\nReply with a number to dismiss ("3 was handed in on paper") or a rule ("ignore in-class work"). Reply "rules" to see rules.'
+    : '';
+
+  // Items are listed until the message would outgrow Telegram's limit; the rest are counted, not
+  // numbered, so the digest still sends and every number in it can be replied to.
+  const budget = TELEGRAM_MAX_LENGTH - countsLine.length - footer.length - MORE_LINE_RESERVE;
+  const numbers: { number: number; toddleId: string }[] = [];
+  let body = flagged > 0 ? `📚 Toddle — ${flagged} overdue` : '✅ Toddle — Nothing overdue.';
+  let full = false;
+
+  const section = (heading: string, items: ToddleAssignment[]): void => {
+    if (items.length === 0 || full) return;
+    let chunk = `\n\n${heading}`;
+    let currentClass: string | null = null;
+    for (const item of byClass(items)) {
+      const number = numbers.length + 1;
+      const since = history.get(item.toddleId)?.firstSeenOverdueAt;
+      const when = since
+        ? `overdue since ${showDay(localDay(since, timezone), timezone)}`
+        : item.dueDate ? `due ${showDay(localDay(item.dueDate, timezone), timezone)}` : 'no due date';
+      const classLine = item.className !== currentClass ? `\n${item.className}` : '';
+      const line = `${classLine}\n ${number}. ${item.title} — ${when} · ${KIND_LABELS[item.kind]}`;
+      if (body.length + chunk.length + line.length > budget) {
+        full = true;
+        break;
+      }
+      chunk += line;
+      currentClass = item.className;
+      numbers.push({ number, toddleId: item.toddleId });
+    }
+    if (chunk.includes('\n ')) body += chunk;
+  };
+
+  section('New since last digest:', fresh);
+  section('Still overdue:', still);
+  const unlisted = flagged - numbers.length;
+  if (unlisted > 0) body += `\n…and ${unlisted} more not shown — reply with a rule to narrow the list.`;
+  body += countsLine;
+
+  const text = `${body}${hiddenSection(hidden, TELEGRAM_MAX_LENGTH - body.length - footer.length)}${footer}`;
+  return { ok: true, text, numbers };
+}
+
+/** "Hidden (N): a, b, …" fitted into `budget` characters, ending "and N more" when cut short. */
+function hiddenSection(hidden: string[], budget: number): string {
+  const head = `\n\nHidden (${hidden.length}): `;
+  if (hidden.length === 0 || head.length + `and ${hidden.length} more`.length > budget) return '';
+  let shown = 0;
+  let text = head;
+  for (const title of hidden) {
+    const next = `${text}${shown > 0 ? ', ' : ''}${title}`;
+    const rest = hidden.length - shown - 1;
+    const tail = rest > 0 ? `, and ${rest} more` : '';
+    if (next.length + tail.length > budget) break;
+    text = next;
+    shown++;
+  }
+  return shown < hidden.length ? `${text}${shown > 0 ? ', ' : ''}and ${hidden.length - shown} more` : text;
+}

@@ -57,6 +57,47 @@ const migrations: Migration[] = [
       db.exec('ALTER TABLE processed_emails ADD COLUMN attempt_count INTEGER NOT NULL DEFAULT 1');
     },
   },
+  {
+    version: 5,
+    description: 'Add Toddle overdue digest: item history, sent digests and rule lists, relax rules',
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS toddle_items (
+          toddle_id TEXT PRIMARY KEY,
+          title TEXT NOT NULL,
+          class_name TEXT NOT NULL,
+          last_status TEXT NOT NULL CHECK (last_status IN ('pending', 'overdue', 'completed')),
+          first_seen_overdue_at TEXT,
+          dismissed_at TEXT
+        );
+
+        -- Telegram messages the parent can reply to: digests and rule lists.
+        CREATE TABLE IF NOT EXISTS toddle_messages (
+          telegram_message_id TEXT PRIMARY KEY,
+          type TEXT NOT NULL CHECK (type IN ('digest', 'rules')),
+          sent_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+
+        -- The numbers shown in a message: a Toddle assignment id (digest) or rule id (rules).
+        CREATE TABLE IF NOT EXISTS toddle_message_numbers (
+          telegram_message_id TEXT NOT NULL REFERENCES toddle_messages(telegram_message_id),
+          number INTEGER NOT NULL,
+          ref TEXT NOT NULL,
+          PRIMARY KEY (telegram_message_id, number)
+        );
+
+        -- Kept apart from extraction_rules, which shape email extraction.
+        CREATE TABLE IF NOT EXISTS toddle_rules (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          type TEXT NOT NULL CHECK (type IN ('class', 'kind', 'min_days')),
+          value TEXT NOT NULL,
+          source_text TEXT NOT NULL,
+          created_at TEXT NOT NULL DEFAULT (datetime('now')),
+          removed_at TEXT
+        );
+      `);
+    },
+  },
 ];
 
 export function runMigrations(db: Database.Database): void {

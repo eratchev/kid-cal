@@ -10,7 +10,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "logs": "sh scripts/logs.sh",
-    "logs:errors": "sh scripts/logs.sh errors"
+    "logs:errors": "sh scripts/logs.sh errors",
+    "toddle:token": "tsx src/toddle/token-cli.ts"
   },
   "keywords": [],
   "author": "",

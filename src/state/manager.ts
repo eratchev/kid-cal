@@ -8,6 +8,12 @@ import type {
   ReminderType,
   DueReminder,
   FeedbackTarget,
+  ToddleAssignment,
+  ToddleItemHistory,
+  ToddleMessage,
+  ToddleRule,
+  ToddleRuleType,
+  ToddleStatus,
 } from '../types.js';
 import { formatInTimeZone, fromZonedTime } from 'date-fns-tz';
 import { getLogger } from '../logger.js';
@@ -18,6 +24,9 @@ import { getLogger } from '../logger.js';
  * cycle; the bound stops a permanently unprocessable email from burning API calls forever.
  */
 export const MAX_EMAIL_ATTEMPTS = 3;
+
+/** app_state key holding the last Toddle digest slot that was run (sent or failed). */
+const TODDLE_LAST_SLOT_KEY = 'toddle_last_slot';
 
 export class StateManager {
   private db: Database.Database;
@@ -421,5 +430,173 @@ export class StateManager {
     if (!trimmed) return;
     this.db.prepare('INSERT OR IGNORE INTO extraction_rules (rule) VALUES (?)').run(trimmed);
     this.logger.info({ rule: trimmed }, 'Learned extraction rule');
+  }
+
+  // ---- Toddle digest ----
+
+  /** What is remembered about each Toddle assignment from earlier digests, by Toddle id. */
+  getToddleItemHistory(): Map<string, ToddleItemHistory> {
+    const rows = this.db.prepare(
+      'SELECT toddle_id, last_status, first_seen_overdue_at, dismissed_at FROM toddle_items'
+    ).all() as {
+      toddle_id: string;
+      last_status: ToddleStatus;
+      first_seen_overdue_at: string | null;
+      dismissed_at: string | null;
+    }[];
+    return new Map(rows.map((r) => [r.toddle_id, {
+      lastStatus: r.last_status,
+      firstSeenOverdueAt: r.first_seen_overdue_at,
+      dismissedAt: r.dismissed_at,
+    }]));
+  }
+
+  /**
+   * Record one digest run atomically: the assignment snapshot, the Telegram message and its
+   * item numbers (when one was sent), and the slot. All or nothing, so a crash cannot leave a
+   * sent digest whose replies resolve to nothing, or a slot marked done without its history.
+   */
+  recordToddleDigest(digest: {
+    telegramMessageId: string | null;
+    assignments: ToddleAssignment[];
+    numbers: { number: number; toddleId: string }[];
+    slot: string;
+    now: string;
+  }): void {
+    const upsert = this.db.prepare(`
+      INSERT INTO toddle_items (toddle_id, title, class_name, last_status, first_seen_overdue_at)
+      VALUES (@toddleId, @title, @className, @status, CASE WHEN @status = 'overdue' AND @shown = 1 THEN @now END)
+      ON CONFLICT(toddle_id) DO UPDATE SET
+        title = excluded.title,
+        class_name = excluded.class_name,
+        last_status = excluded.last_status,
+        first_seen_overdue_at = CASE
+          WHEN excluded.last_status = 'overdue' THEN COALESCE(toddle_items.first_seen_overdue_at, excluded.first_seen_overdue_at)
+        END
+    `);
+
+    // The overdue clock starts when a digest first lists an item, so one hidden by a rule (or cut
+    // for length) still shows as new, with a true "overdue since", once it is listed.
+    const shown = new Set(digest.numbers.map((n) => n.toddleId));
+    this.transaction(() => {
+      for (const a of digest.assignments) {
+        upsert.run({
+          toddleId: a.toddleId, title: a.title, className: a.className, status: a.status,
+          shown: shown.has(a.toddleId) ? 1 : 0, now: digest.now,
+        });
+      }
+      if (digest.telegramMessageId !== null) {
+        this.insertToddleMessage(
+          digest.telegramMessageId,
+          'digest',
+          digest.numbers.map(({ number, toddleId }) => ({ number, ref: toddleId })),
+        );
+      }
+      this.setAppState(TODDLE_LAST_SLOT_KEY, digest.slot);
+    });
+  }
+
+  /** Every class name Toddle has sent, alphabetically, for resolving "don't flag Art" replies. */
+  getToddleClassNames(): string[] {
+    return (this.db.prepare('SELECT DISTINCT class_name FROM toddle_items ORDER BY class_name').all() as { class_name: string }[])
+      .map((r) => r.class_name);
+  }
+
+  /** Mark a slot as run without a digest (it failed), so it is not retried before the next slot. */
+  markToddleSlotHandled(slot: string): void {
+    this.setAppState(TODDLE_LAST_SLOT_KEY, slot);
+  }
+
+  getToddleLastSlot(): string | null {
+    return this.getAppState(TODDLE_LAST_SLOT_KEY);
+  }
+
+  /** Record a rules list sent to the parent, so "remove rule N" replies to it resolve. */
+  recordToddleRulesList(telegramMessageId: string, ruleIds: number[]): void {
+    this.transaction(() => {
+      this.insertToddleMessage(
+        telegramMessageId,
+        'rules',
+        ruleIds.map((id, index) => ({ number: index + 1, ref: String(id) })),
+      );
+    });
+  }
+
+  /** The digest or rules list a Telegram message id belongs to, or null if kid-cal did not send it. */
+  findToddleMessage(telegramMessageId: string): ToddleMessage | null {
+    const message = this.db.prepare(
+      'SELECT type FROM toddle_messages WHERE telegram_message_id = ?'
+    ).get(telegramMessageId) as { type: ToddleMessage['type'] } | undefined;
+    if (!message) return null;
+
+    const rows = this.db.prepare(
+      'SELECT number, ref FROM toddle_message_numbers WHERE telegram_message_id = ? ORDER BY number'
+    ).all(telegramMessageId) as { number: number; ref: string }[];
+    return { type: message.type, numbers: new Map(rows.map((r) => [r.number, r.ref])) };
+  }
+
+  /** Title and class of the given assignments, for confirming what a reply changed. */
+  getToddleItemSummaries(toddleIds: string[]): Map<string, { title: string; className: string }> {
+    const get = this.db.prepare('SELECT title, class_name FROM toddle_items WHERE toddle_id = ?');
+    const summaries = new Map<string, { title: string; className: string }>();
+    for (const id of toddleIds) {
+      const row = get.get(id) as { title: string; class_name: string } | undefined;
+      if (row) summaries.set(id, { title: row.title, className: row.class_name });
+    }
+    return summaries;
+  }
+
+  /** Stop flagging these assignments. Rows are kept so later digests can list them as hidden. */
+  dismissToddleItems(toddleIds: string[]): void {
+    const dismiss = this.db.prepare(
+      "UPDATE toddle_items SET dismissed_at = datetime('now') WHERE toddle_id = ? AND dismissed_at IS NULL"
+    );
+    this.transaction(() => {
+      for (const id of toddleIds) dismiss.run(id);
+    });
+    this.logger.info({ count: toddleIds.length }, 'Toddle items dismissed');
+  }
+
+  /** Add a relax rule; an identical active rule is reused rather than duplicated. Returns its id. */
+  addToddleRule(type: ToddleRuleType, value: string, sourceText: string): number {
+    const existing = this.db.prepare(
+      'SELECT id FROM toddle_rules WHERE type = ? AND value = ? AND removed_at IS NULL'
+    ).get(type, value) as { id: number } | undefined;
+    if (existing) return existing.id;
+
+    const result = this.db.prepare(
+      'INSERT INTO toddle_rules (type, value, source_text) VALUES (?, ?, ?)'
+    ).run(type, value, sourceText);
+    this.logger.info({ type, id: Number(result.lastInsertRowid) }, 'Toddle rule added');
+    return Number(result.lastInsertRowid);
+  }
+
+  /** Active relax rules, oldest first — the order they are numbered in a rules list. */
+  getToddleRules(): ToddleRule[] {
+    return this.db.prepare(
+      'SELECT id, type, value FROM toddle_rules WHERE removed_at IS NULL ORDER BY id'
+    ).all() as ToddleRule[];
+  }
+
+  /** Deactivate a rule, keeping its row. False when there was no such active rule. */
+  removeToddleRule(id: number): boolean {
+    const result = this.db.prepare(
+      "UPDATE toddle_rules SET removed_at = datetime('now') WHERE id = ? AND removed_at IS NULL"
+    ).run(id);
+    return result.changes > 0;
+  }
+
+  private insertToddleMessage(
+    telegramMessageId: string,
+    type: ToddleMessage['type'],
+    numbers: { number: number; ref: string }[],
+  ): void {
+    this.db.prepare(
+      'INSERT INTO toddle_messages (telegram_message_id, type) VALUES (?, ?)'
+    ).run(telegramMessageId, type);
+    const insert = this.db.prepare(
+      'INSERT INTO toddle_message_numbers (telegram_message_id, number, ref) VALUES (?, ?, ?)'
+    );
+    for (const { number, ref } of numbers) insert.run(telegramMessageId, number, ref);
   }
 }

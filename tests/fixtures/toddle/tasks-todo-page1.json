@@ -1,0 +1,86 @@
+{
+  "data": {
+    "node": {
+      "id": "1001",
+      "__typename": "FamilyMember",
+      "tasks": {
+        "pageInfo": {
+          "hasNextPage": true,
+          "endCursor": "cursor-2"
+        },
+        "totalCount": 4,
+        "edges": [
+          {
+            "itemType": "STUDENT_ASSIGNMENT",
+            "item": {
+              "__typename": "StudentAssignment",
+              "id": "sa-1",
+              "status": "OVERDUE",
+              "assignment": {
+                "id": "a-sa-1",
+                "deadline": "2026-12-10T20:00:00.000Z",
+                "isStudentSubmissionEnabled": true,
+                "course": {
+                  "id": "course-eng",
+                  "title": "English 7"
+                },
+                "content": {
+                  "__typename": "Assessment",
+                  "title": {
+                    "value": "Persuasive essay draft"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "itemType": "STUDENT_ASSIGNMENT",
+            "item": {
+              "__typename": "StudentAssignment",
+              "id": "sa-2",
+              "status": "OVERDUE",
+              "assignment": {
+                "id": "a-sa-2",
+                "deadline": "2026-12-11T16:10:00.000Z",
+                "isStudentSubmissionEnabled": false,
+                "course": {
+                  "id": "course-math",
+                  "title": "Mathematics 7"
+                },
+                "content": {
+                  "__typename": "Assessment",
+                  "title": {
+                    "value": "Fractions worksheet"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "itemType": "STUDENT_ASSIGNMENT",
+            "item": {
+              "__typename": "StudentAssignment",
+              "id": "sa-3",
+              "status": "SUBMISSION_PENDING",
+              "assignment": {
+                "id": "a-sa-3",
+                "deadline": "2026-12-18T17:00:00.000Z",
+                "isStudentSubmissionEnabled": true,
+                "course": {
+                  "id": "course-sci",
+                  "title": "Sciences 7"
+                },
+                "content": {
+                  "__typename": "Assessment",
+                  "title": {
+                    "value": "Lab safety quiz"
+                  }
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

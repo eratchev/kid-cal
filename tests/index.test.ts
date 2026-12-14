@@ -55,6 +55,20 @@ vi.mock('../src/reminders/telegram.js', () => ({
   sendNotification: (...args: unknown[]) => mockSendNotification(...args),
 }));
 
+const mockProcessFeedback = vi.fn();
+vi.mock('../src/reminders/feedback.js', () => ({
+  processFeedback: (...args: unknown[]) => mockProcessFeedback(...args),
+}));
+
+vi.mock('../src/extraction/model.js', () => ({
+  checkModelAvailable: async () => null,
+}));
+
+const mockRunToddleDigest = vi.fn();
+vi.mock('../src/toddle/runner.js', () => ({
+  runToddleDigest: (...args: unknown[]) => mockRunToddleDigest(...args),
+}));
+
 const mockCloseDatabase = vi.fn();
 vi.mock('../src/state/database.js', () => ({
   getDatabase: vi.fn(),
@@ -66,7 +80,8 @@ vi.mock('../src/state/migrations.js', () => ({
 }));
 
 import Database from 'better-sqlite3';
-import { processEmails, clearSkippedNonSchoolIds, shutdown, resetShutdownState } from '../src/index.js';
+import { processEmails, clearSkippedNonSchoolIds, shutdown, resetShutdownState, runCycle } from '../src/index.js';
+import type { CycleContext } from '../src/index.js';
 import type { EmailPoller } from '../src/email/poller.js';
 import { StateManager, MAX_EMAIL_ATTEMPTS } from '../src/state/manager.js';
 
@@ -636,5 +651,85 @@ describe('shutdown', () => {
 
     expect(poller.disconnect).toHaveBeenCalledTimes(1);
     expect(mockCloseDatabase).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('runCycle', () => {
+  const toddleReader = { readAssignments: vi.fn() };
+
+  function makeContext(overrides: Partial<CycleContext> = {}): CycleContext {
+    return {
+      poller: makePoller(),
+      stateManager: makeStateManager({ getOrphanedEvents: vi.fn().mockReturnValue([]), getOrphanedActionItems: vi.fn().mockReturnValue([]) }),
+      toddleReader,
+      consecutiveImapFailures: 0,
+      ...overrides,
+    };
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    clearSkippedNonSchoolIds();
+    mockProcessFeedback.mockResolvedValue(0);
+    mockCheckAndSendReminders.mockResolvedValue(undefined);
+    mockRunToddleDigest.mockResolvedValue(null);
+  });
+
+  it('runs the Toddle digest after replies, email and reminders', async () => {
+    const order: string[] = [];
+    mockProcessFeedback.mockImplementation(async () => { order.push('feedback'); return 0; });
+    const poller = makePoller({ fetchUnseen: vi.fn(async () => { order.push('email'); return []; }) });
+    mockCheckAndSendReminders.mockImplementation(async () => { order.push('reminders'); });
+    mockRunToddleDigest.mockImplementation(async () => { order.push('toddle'); return null; });
+
+    expect(await runCycle(makeContext({ poller }))).toEqual([]);
+    expect(order).toEqual(['feedback', 'email', 'reminders', 'toddle']);
+  });
+
+  it('a throwing Toddle step leaves email and reminders done and reports one problem', async () => {
+    mockRunToddleDigest.mockRejectedValue(new Error('boom'));
+    const poller = makePoller();
+
+    const problems = await runCycle(makeContext({ poller }));
+
+    expect(poller.fetchUnseen).toHaveBeenCalled();
+    expect(mockCheckAndSendReminders).toHaveBeenCalled();
+    expect(problems).toEqual(['Toddle digest step failed']);
+  });
+
+  it('passes a failed digest run through as a health-check problem', async () => {
+    mockRunToddleDigest.mockResolvedValue('Toddle digest failed (auth)');
+    expect(await runCycle(makeContext())).toEqual(['Toddle digest failed (auth)']);
+  });
+
+  it('skips the Toddle step entirely when it is not enabled', async () => {
+    await runCycle(makeContext({ toddleReader: null }));
+    expect(mockRunToddleDigest).not.toHaveBeenCalled();
+  });
+
+  it('counts consecutive IMAP failures, alerts on the eighth and starts counting again', async () => {
+    // IMAP calls are retried with backoff; fake timers skip the waits.
+    vi.useFakeTimers();
+    const poller = makePoller({ fetchUnseen: vi.fn().mockRejectedValue(new Error('IMAP down')) });
+    const context = makeContext({ poller, consecutiveImapFailures: 6 });
+    const cycle = async () => {
+      const run = runCycle(context);
+      await vi.advanceTimersByTimeAsync(50000);
+      return run;
+    };
+
+    expect(await cycle()).toContain('Email processing cycle failed (7 in a row)');
+    expect(mockSendNotification).not.toHaveBeenCalled();
+
+    await cycle();
+    vi.useRealTimers();
+    expect(mockSendNotification).toHaveBeenCalledWith(expect.stringContaining('8 consecutive IMAP failures'));
+    expect(context.consecutiveImapFailures).toBe(0);
+  });
+
+  it('resets the IMAP failure count after a successful fetch', async () => {
+    const context = makeContext({ consecutiveImapFailures: 5 });
+    await runCycle(context);
+    expect(context.consecutiveImapFailures).toBe(0);
   });
 });

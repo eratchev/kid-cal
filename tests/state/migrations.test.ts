@@ -74,15 +74,14 @@ function makeV2Database(): Database.Database {
 }
 
 describe('runMigrations', () => {
-  it('no-op when no pending migrations', () => {
+  it('brings a fresh database to the latest version', () => {
     const db = new Database(':memory:');
     initializeSchema(db);
 
-    // Fresh DBs are seeded at the latest schema version — runMigrations should be a no-op
-    runMigrations(db);
+        runMigrations(db);
 
     const version = db.prepare('SELECT MAX(version) as version FROM schema_version').get() as { version: number };
-    expect(version.version).toBe(4);
+    expect(version.version).toBe(5);
 
     db.close();
   });
@@ -95,7 +94,7 @@ describe('runMigrations', () => {
     runMigrations(db);
 
     const version = db.prepare('SELECT MAX(version) as version FROM schema_version').get() as { version: number };
-    expect(version.version).toBe(4);
+    expect(version.version).toBe(5);
 
     db.close();
   });
@@ -141,15 +140,12 @@ describe('migration 3 — Telegram feedback', () => {
 });
 
 describe('migration 4 — email retry attempts', () => {
-  it('adds attempt_count and brings the database to version 4', () => {
+  it('adds attempt_count', () => {
     const db = makeV2Database();
 
     runMigrations(db);
 
     expect(columns(db, 'processed_emails')).toContain('attempt_count');
-    const version = db.prepare('SELECT MAX(version) as version FROM schema_version').get() as
-      { version: number };
-    expect(version.version).toBe(4);
 
     db.close();
   });
@@ -164,6 +160,26 @@ describe('migration 4 — email retry attempts', () => {
 
     const row = db.prepare('SELECT attempt_count FROM processed_emails').get() as { attempt_count: number };
     expect(row.attempt_count).toBe(1);
+
+    db.close();
+  });
+});
+
+describe('migration 5 — Toddle digest', () => {
+  it('adds the Toddle tables to an existing database', () => {
+    const db = makeV2Database();
+
+    runMigrations(db);
+
+    expect(columns(db, 'toddle_items')).toEqual(expect.arrayContaining(
+      ['toddle_id', 'last_status', 'first_seen_overdue_at', 'dismissed_at'],
+    ));
+    expect(columns(db, 'toddle_messages')).toContain('telegram_message_id');
+    expect(columns(db, 'toddle_message_numbers')).toEqual(expect.arrayContaining(['number', 'ref']));
+    expect(columns(db, 'toddle_rules')).toEqual(expect.arrayContaining(['type', 'value', 'removed_at']));
+    const version = db.prepare('SELECT MAX(version) as version FROM schema_version').get() as
+      { version: number };
+    expect(version.version).toBe(5);
 
     db.close();
   });

@@ -129,3 +129,49 @@ export interface FeedbackVerdict {
   /** One short line to send back to the parent. */
   reply: string;
 }
+
+// ---- Toddle overdue digest ----
+
+export type ToddleStatus = 'pending' | 'overdue' | 'completed';
+
+/** What kind of work an assignment is, as far as Toddle's own data says. */
+export type ToddleKind = 'online_submission' | 'in_class' | 'unclear';
+
+/** One assignment as read from Toddle, normalised. */
+export interface ToddleAssignment {
+  /** Toddle's own id for the assignment; stable across reads. */
+  toddleId: string;
+  title: string;
+  className: string;
+  /** ISO 8601 date or date-time, or null when Toddle gives none. */
+  dueDate: string | null;
+  status: ToddleStatus;
+  /** From Toddle's own data; "unclear" when Toddle did not say. Kind rules never match "unclear". */
+  kind: ToddleKind;
+}
+
+/** What kid-cal remembers about an assignment between digests. */
+export interface ToddleItemHistory {
+  lastStatus: ToddleStatus;
+  /** When a digest first saw it overdue (ISO), or null if it is not currently overdue. */
+  firstSeenOverdueAt: string | null;
+  dismissedAt: string | null;
+}
+
+export type ToddleRuleType = 'class' | 'kind' | 'min_days';
+
+export interface ToddleRule {
+  id: number;
+  type: ToddleRuleType;
+  value: string;
+}
+
+/**
+ * A Telegram message kid-cal sent that the parent can reply to: a digest (numbers are
+ * assignments) or a rules list (numbers are rules).
+ */
+export interface ToddleMessage {
+  type: 'digest' | 'rules';
+  /** Number shown in the message → Toddle assignment id (digest) or rule id (rules). */
+  numbers: Map<number, string>;
+}

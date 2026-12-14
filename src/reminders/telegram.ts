@@ -7,6 +7,9 @@ const logger = getLogger();
 /** Upper bound on a Telegram API call; fetch otherwise has no timeout at all. */
 const REQUEST_TIMEOUT_MS = 10_000;
 
+/** Telegram rejects messages longer than this. */
+export const TELEGRAM_MAX_LENGTH = 4096;
+
 export async function sendNotification(body: string): Promise<string | null> {
   const config = getConfig();
 

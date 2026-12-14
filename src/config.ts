@@ -1,6 +1,19 @@
 import 'dotenv/config';
 import { z } from 'zod';
 
+const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+
+/** "wed,sun" → [3, 0] (JavaScript day numbers, Sunday = 0). */
+const weekdayList = z.string().transform((s, ctx) => {
+  const days = s.split(',').map((d) => d.trim().toLowerCase().slice(0, 3)).filter(Boolean);
+  const unknown = days.filter((d) => !WEEKDAYS.includes(d));
+  if (unknown.length > 0 || days.length === 0) {
+    ctx.addIssue({ code: 'custom', message: `Unknown day name(s): ${unknown.join(', ') || '(none given)'}` });
+    return z.NEVER;
+  }
+  return days.map((d) => WEEKDAYS.indexOf(d));
+});
+
 const configSchema = z.object({
   // IMAP (Yahoo Mail)
   IMAP_HOST: z.string().default('imap.mail.yahoo.com'),
@@ -59,6 +72,14 @@ const configSchema = z.object({
   BLOCKED_SUBJECT_KEYWORDS: z.string().default('').transform((s) =>
     s ? s.split(',').map((k) => k.trim().toLowerCase()).filter(Boolean) : []
   ),
+
+  // Toddle overdue digest (off unless TODDLE_ENABLED=true)
+  TODDLE_ENABLED: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
+  // Saved Toddle sign-in, written by `npm run toddle:token` — a live credential, owner-only and
+  // git-ignored by its suffix. Toddle's sign-in has a bot check, so the daemon cannot sign in itself.
+  TODDLE_SESSION_PATH: z.string().default('./kid-cal.toddle-session'),
+  TODDLE_DIGEST_DAYS: weekdayList.prefault('wed,sun'),
+  TODDLE_DIGEST_HOUR: z.coerce.number().int().min(0).max(23).default(19),
 
   // Logging
   LOG_LEVEL: z.enum(['trace', 'debug', 'info', 'warn', 'error', 'fatal']).default('info'),

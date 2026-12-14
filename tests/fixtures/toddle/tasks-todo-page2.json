@@ -1,0 +1,38 @@
+{
+  "data": {
+    "node": {
+      "id": "1001",
+      "__typename": "FamilyMember",
+      "tasks": {
+        "pageInfo": {
+          "hasNextPage": false,
+          "endCursor": "end"
+        },
+        "totalCount": 4,
+        "edges": [
+          {
+            "itemType": "STUDENT_ASSIGNMENT",
+            "item": {
+              "__typename": "StudentAssignment",
+              "id": "sa-4",
+              "status": "SUBMISSION_PENDING",
+              "assignment": {
+                "id": "a-sa-4",
+                "deadline": "2026-12-19T05:00:00.000Z",
+                "isStudentSubmissionEnabled": true,
+                "course": {
+                  "id": "course-eng",
+                  "title": "English 7"
+                },
+                "content": {
+                  "__typename": "AssignmentResource",
+                  "label": "Reading log week 15"
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

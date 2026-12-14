@@ -109,7 +109,8 @@ export function initializeSchema(db: Database.Database): void {
     CREATE INDEX IF NOT EXISTS idx_sent_reminders_sid ON sent_reminders(notification_sid);
   `);
 
-  // Record schema versions for fresh installs (schema already incorporates all migrations)
+  // Record schema versions for fresh installs. The schema above incorporates migrations up to
+  // version 4; later migrations (Toddle, version 5) run from runMigrations on every database.
   const hasVersion1 = db.prepare('SELECT version FROM schema_version WHERE version = 1').get();
   if (!hasVersion1) {
     const record = db.prepare('INSERT INTO schema_version (version) VALUES (?)');

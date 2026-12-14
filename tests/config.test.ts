@@ -95,4 +95,50 @@ describe('getConfig', () => {
       process.env = originalEnv;
     }
   });
+
+  describe('Toddle digest settings', () => {
+    async function loadWith(extra: Record<string, string>) {
+      const originalEnv = { ...process.env };
+      for (const key of Object.keys(process.env)) {
+        if (key.startsWith('TODDLE_')) delete process.env[key];
+      }
+      Object.assign(process.env, validEnv, extra);
+      const mockExit = vi.spyOn(process, 'exit').mockImplementation(() => {
+        throw new Error('process.exit called');
+      });
+      const mockConsoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const { getConfig } = await import('../src/config.js');
+        return getConfig();
+      } finally {
+        mockExit.mockRestore();
+        mockConsoleError.mockRestore();
+        process.env = originalEnv;
+      }
+    }
+
+    it('is off by default and needs no Toddle settings', async () => {
+      const config = await loadWith({});
+      expect(config.TODDLE_ENABLED).toBe(false);
+      expect(config.TODDLE_DIGEST_DAYS).toEqual([3, 0]);
+      expect(config.TODDLE_DIGEST_HOUR).toBe(19);
+      expect(config.TODDLE_SESSION_PATH).toBe('./kid-cal.toddle-session');
+    });
+
+    it('can be enabled', async () => {
+      const config = await loadWith({ TODDLE_ENABLED: 'true', TODDLE_SESSION_PATH: '/secure/toddle.toddle-session' });
+      expect(config.TODDLE_ENABLED).toBe(true);
+      expect(config.TODDLE_SESSION_PATH).toBe('/secure/toddle.toddle-session');
+    });
+
+    it('parses digest days case-insensitively', async () => {
+      const config = await loadWith({ TODDLE_DIGEST_DAYS: 'Mon, FRI' });
+      expect(config.TODDLE_DIGEST_DAYS).toEqual([1, 5]);
+    });
+
+    it('rejects unknown digest day names', async () => {
+      await expect(loadWith({ TODDLE_DIGEST_DAYS: 'mon,funday' }))
+        .rejects.toThrow('process.exit called');
+    });
+  });
 });
