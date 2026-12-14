@@ -131,6 +131,37 @@ honoured. The `getUpdates` offset advances per message, so one reply that cannot
 is neither retried forever nor able to block the ones behind it. If Claude cannot be reached,
 the item is left untouched and the reply says so — a failure never silently deletes anything.
 
+### Toddle Overdue Digest
+
+Optional (`TODDLE_ENABLED=true`). Twice a week — Wednesday and Sunday at 19:00 by default — kid-cal
+reads the child's assignments from Toddle and sends one Telegram digest of everything overdue:
+newly overdue items first, then those still overdue since an earlier digest, grouped by class
+and numbered. A short line covers what is due in the next three days and what was completed
+since the last digest.
+
+Toddle has no parent API. kid-cal sends the same two GraphQL queries the parent's To-dos page in
+web.toddleapp.com does, with the parent's own sign-in. That sign-in has a bot check, so kid-cal
+cannot sign in by itself: sign in in a browser, copy the `authorization` header of any `graphql`
+request from the developer tools, and run `npm run toddle:token`. Toddle's sign-in lasts a
+year; kid-cal warns two weeks before it expires and says so plainly if it stops working.
+
+Reply to a digest to tune it:
+
+- **Dismiss** — "3 was handed in on paper" stops flagging item 3.
+- **Add a rule** — "ignore in-class work", "don't flag Art", "only flag after 2 days".
+  In-class means work Toddle marks as not handed in online.
+- **See or remove rules** — reply "rules", then reply "remove 2" to the list.
+
+Claude only proposes the action; every number and value is checked against what was sent
+before anything changes, and anything unclear is asked about instead. Hidden items are still
+listed by title at the end of each digest, so nothing disappears silently.
+
+Each scheduled digest gets one attempt. If the read fails — or returns no assignments at all,
+which is treated as a broken read, never as "nothing overdue" — the parent gets an alert, the
+health check is failed, and kid-cal waits for the next scheduled digest rather than retrying
+every poll cycle. The Toddle step runs last in the cycle and is time-boxed, so it can never
+delay email processing or reminders.
+
 ### Reliability
 
 - Exponential backoff (1s → 4s → 16s) on all external calls
@@ -223,6 +254,10 @@ cp .env.example .env
 | `DB_PATH` | | Default: `./kid-cal.db` |
 | `HEARTBEAT_PATH` | | Liveness file read by the watchdog (default: `./kid-cal.heartbeat`) |
 | `HEALTHCHECK_PING_URL` | | [healthchecks.io](https://healthchecks.io) ping URL, pinged every poll cycle (see [Watchdog](#watchdog)) |
+| `TODDLE_ENABLED` | | Send the Toddle overdue digest (default: `false`; see [Toddle Overdue Digest](#toddle-overdue-digest)) |
+| `TODDLE_SESSION_PATH` | | Saved Toddle sign-in, written by `npm run toddle:token` (default: `./kid-cal.toddle-session`) |
+| `TODDLE_DIGEST_DAYS` | | Digest days, e.g. `wed,sun` (default) |
+| `TODDLE_DIGEST_HOUR` | | Local hour of the digest (default: `19`) |
 | `LOG_LEVEL` | | `trace/debug/info/warn/error/fatal` (default: `info`) |
 
 ### Commands
@@ -234,6 +269,7 @@ npm start         # Run compiled JS
 npm test          # Run test suite
 npm run logs      # Follow the daemon log, human-readable
 npm run logs:errors   # Every error in the log's history
+npm run toddle:token  # Save a Toddle sign-in (paste the authorization header) and check it reads
 ```
 
 ---
@@ -373,6 +409,8 @@ sqlite3 kid-cal.db "SELECT * FROM processed_emails;"
 sqlite3 kid-cal.db "SELECT * FROM sent_reminders;"
 sqlite3 kid-cal.db "SELECT * FROM feedback;"
 sqlite3 kid-cal.db "SELECT * FROM extraction_rules;"
+sqlite3 kid-cal.db "SELECT * FROM toddle_items;"    # assignments seen by the digest
+sqlite3 kid-cal.db "SELECT * FROM toddle_rules;"    # digest rules set by reply
 ```
 
 ---

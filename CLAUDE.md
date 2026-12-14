@@ -9,6 +9,9 @@ Yahoo IMAP → EmailPoller → EmailFilter → EmailParser → ClaudeExtractor �
 Telegram is two-way: replies to a reminder come back in via `getUpdates` → `processFeedback` →
 `classifyFeedback` (Claude) → dismissal + learned extraction rule.
 
+Optional Toddle digest: `runCycle` → `runToddleDigest` (schedule slot due?) → `ToddleClient`
+(GraphQL, saved parent sign-in) → `buildDigest` → Telegram; replies to it route to `handleToddleReply`.
+
 ## Build & Run
 
 ```bash
@@ -28,6 +31,7 @@ npm run logs:errors   # Errors only (level>=50), whole history
 - `src/calendar/` - Google Calendar service account integration
 - `src/reminders/` - Telegram notifications, inbound reply handling, reminder scheduling
 - `src/state/` - SQLite (better-sqlite3, WAL mode) state management
+- `src/toddle/` - Toddle overdue digest: GraphQL reader, saved sign-in, schedule, digest text, reply handling
 
 ## Key Patterns
 
@@ -54,6 +58,16 @@ npm run logs:errors   # Errors only (level>=50), whole history
   configured `TELEGRAM_CHAT_ID` is honoured; the `getUpdates` offset lives in `app_state` and
   advances per message so one bad reply cannot wedge the queue.
 - Dismissed items keep their rows so a re-announcement still matches them as duplicates
+- Toddle digest (`TODDLE_ENABLED`, off by default): Toddle's sign-in has a Cloudflare bot check, so
+  kid-cal never signs in. The parent pastes the web app's `authorization` header into
+  `npm run toddle:token`, saved owner-only at `TODDLE_SESSION_PATH` (git-ignored); it lasts a year.
+  Never log the token, Toddle error messages, or assignment data — `ToddleError` carries only a code.
+  `ToddleClient` sends trimmed copies of the web app's `getMergedChildren` and `getStudentTasks`
+  queries. One attempt per scheduled slot (`toddle_last_slot` in `app_state`): failures alert and
+  wait for the next slot. A read with zero assignments is a failure, never "nothing overdue".
+  Kind rules act only on kinds Toddle supplied (`isStudentSubmissionEnabled`). Digest/rules-list
+  replies resolve via `toddle_messages`; relax rules live in `toddle_rules`, separate from
+  `extraction_rules`. Synthetic fixtures in `tests/fixtures/toddle/` — never commit real captures
 
 ## Daemon (launchd)
 
