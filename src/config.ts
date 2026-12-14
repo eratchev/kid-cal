@@ -1,6 +1,19 @@
 import 'dotenv/config';
 import { z } from 'zod';
 
+const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+
+/** "wed,sun" → [3, 0] (JavaScript day numbers, Sunday = 0). */
+const weekdayList = z.string().transform((s, ctx) => {
+  const days = s.split(',').map((d) => d.trim().toLowerCase().slice(0, 3)).filter(Boolean);
+  const unknown = days.filter((d) => !WEEKDAYS.includes(d));
+  if (unknown.length > 0 || days.length === 0) {
+    ctx.addIssue({ code: 'custom', message: `Unknown day name(s): ${unknown.join(', ') || '(none given)'}` });
+    return z.NEVER;
+  }
+  return days.map((d) => WEEKDAYS.indexOf(d));
+});
+
 const configSchema = z.object({
   // IMAP (Yahoo Mail)
   IMAP_HOST: z.string().default('imap.mail.yahoo.com'),
@@ -60,8 +73,34 @@ const configSchema = z.object({
     s ? s.split(',').map((k) => k.trim().toLowerCase()).filter(Boolean) : []
   ),
 
+  // Toddle overdue digest (off unless TODDLE_ENABLED=true)
+  TODDLE_ENABLED: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
+  // The parent's Toddle login; Toddle mails the one-time code here, so it must be the IMAP inbox
+  TODDLE_EMAIL: z.string().email().optional(),
+  // Domain the one-time code email comes from; it must pass DKIM/SPF alignment like school mail
+  TODDLE_SENDER_DOMAIN: z.string().transform((s) => s.trim().toLowerCase()).optional(),
+  // Saved Toddle session — a live credential, written owner-only and git-ignored by its suffix
+  TODDLE_SESSION_PATH: z.string().default('./kid-cal.toddle-session'),
+  TODDLE_DIGEST_DAYS: weekdayList.prefault('wed,sun'),
+  TODDLE_DIGEST_HOUR: z.coerce.number().int().min(0).max(23).default(19),
+
   // Logging
   LOG_LEVEL: z.enum(['trace', 'debug', 'info', 'warn', 'error', 'fatal']).default('info'),
+}).superRefine((config, ctx) => {
+  if (!config.TODDLE_ENABLED) return;
+  if (!config.TODDLE_EMAIL) {
+    ctx.addIssue({ code: 'custom', path: ['TODDLE_EMAIL'], message: 'Required when TODDLE_ENABLED=true' });
+  }
+  if (!config.TODDLE_SENDER_DOMAIN) {
+    ctx.addIssue({ code: 'custom', path: ['TODDLE_SENDER_DOMAIN'], message: 'Required when TODDLE_ENABLED=true' });
+  } else if (config.SCHOOL_SENDER_DOMAINS.includes(config.TODDLE_SENDER_DOMAIN)) {
+    // Toddle code emails must never enter the school extraction pipeline.
+    ctx.addIssue({
+      code: 'custom',
+      path: ['TODDLE_SENDER_DOMAIN'],
+      message: 'Must not also be listed in SCHOOL_SENDER_DOMAINS',
+    });
+  }
 });
 
 export type Config = z.infer<typeof configSchema>;
