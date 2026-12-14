@@ -117,12 +117,6 @@ describe('getConfig', () => {
       }
     }
 
-    const enabled = {
-      TODDLE_ENABLED: 'true',
-      TODDLE_EMAIL: 'parent@yahoo.com',
-      TODDLE_SENDER_DOMAIN: 'toddleapp.com',
-    };
-
     it('is off by default and needs no Toddle settings', async () => {
       const config = await loadWith({});
       expect(config.TODDLE_ENABLED).toBe(false);
@@ -131,25 +125,10 @@ describe('getConfig', () => {
       expect(config.TODDLE_SESSION_PATH).toBe('./kid-cal.toddle-session');
     });
 
-    it('accepts a complete enabled configuration', async () => {
-      const config = await loadWith({ ...enabled, TODDLE_SENDER_DOMAIN: 'ToddleApp.com' });
+    it('can be enabled', async () => {
+      const config = await loadWith({ TODDLE_ENABLED: 'true', TODDLE_SESSION_PATH: '/secure/toddle.toddle-session' });
       expect(config.TODDLE_ENABLED).toBe(true);
-      expect(config.TODDLE_SENDER_DOMAIN).toBe('toddleapp.com');
-    });
-
-    it('rejects enabling without the Toddle login email', async () => {
-      const { TODDLE_EMAIL: _omit, ...rest } = enabled;
-      await expect(loadWith(rest)).rejects.toThrow('process.exit called');
-    });
-
-    it('rejects enabling without the Toddle sender domain', async () => {
-      const { TODDLE_SENDER_DOMAIN: _omit, ...rest } = enabled;
-      await expect(loadWith(rest)).rejects.toThrow('process.exit called');
-    });
-
-    it('rejects a Toddle sender domain that is also a school sender domain', async () => {
-      await expect(loadWith({ ...enabled, TODDLE_SENDER_DOMAIN: 'school.org' }))
-        .rejects.toThrow('process.exit called');
+      expect(config.TODDLE_SESSION_PATH).toBe('/secure/toddle.toddle-session');
     });
 
     it('parses digest days case-insensitively', async () => {

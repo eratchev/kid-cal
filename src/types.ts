@@ -135,9 +135,7 @@ export interface FeedbackVerdict {
 export type ToddleStatus = 'pending' | 'overdue' | 'completed';
 
 /** What kind of work an assignment is, as far as Toddle's own data says. */
-export type ToddleKind = 'online_submission' | 'in_class' | 'assessment' | 'unclear';
-
-export const TODDLE_KINDS: readonly ToddleKind[] = ['online_submission', 'in_class', 'assessment', 'unclear'];
+export type ToddleKind = 'online_submission' | 'in_class' | 'unclear';
 
 /** One assignment as read from Toddle, normalised. */
 export interface ToddleAssignment {

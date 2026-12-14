@@ -8,12 +8,11 @@ import type { StateManager } from '../state/manager.js';
 import type { ToddleMessage, ToddleRule, ToddleRuleType } from '../types.js';
 
 /** Kinds a rule can name. "unclear" is a fallback label, never something to hide by. */
-const RULE_KINDS = ['online_submission', 'in_class', 'assessment'] as const;
+const RULE_KINDS = ['online_submission', 'in_class'] as const;
 
 const KIND_WORDS: Record<(typeof RULE_KINDS)[number], string> = {
   online_submission: 'online submission',
-  in_class: 'in class',
-  assessment: 'assessment',
+  in_class: 'offline / in-class',
 };
 
 const MAX_MIN_DAYS = 60;

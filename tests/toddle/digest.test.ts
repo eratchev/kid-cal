@@ -40,7 +40,7 @@ describe('buildDigest', () => {
   it('numbers overdue items, newly overdue first, grouped by class', () => {
     const result = build(
       [
-        item({ toddleId: 'old', title: 'Lab report', className: 'Science', kind: 'assessment' }),
+        item({ toddleId: 'old', title: 'Lab report', className: 'Science', kind: 'in_class' }),
         item({ toddleId: 'new1', title: 'Worksheet 4', className: 'Math' }),
         item({ toddleId: 'new2', title: 'Essay draft', className: 'English' }),
       ],

@@ -10,8 +10,7 @@ const DUE_SOON_DAYS = 3;
 
 const KIND_LABELS: Record<ToddleKind, string> = {
   online_submission: 'online',
-  in_class: 'in class',
-  assessment: 'assessment',
+  in_class: 'handed in offline',
   unclear: 'kind unclear',
 };
 

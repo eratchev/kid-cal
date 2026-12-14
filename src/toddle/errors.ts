@@ -1,6 +1,5 @@
 export type ToddleErrorCode =
   | 'auth'
-  | 'code_timeout'
   | 'unexpected_response'
   | 'network'
   | 'timeout';

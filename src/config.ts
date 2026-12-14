@@ -75,32 +75,14 @@ const configSchema = z.object({
 
   // Toddle overdue digest (off unless TODDLE_ENABLED=true)
   TODDLE_ENABLED: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
-  // The parent's Toddle login; Toddle mails the one-time code here, so it must be the IMAP inbox
-  TODDLE_EMAIL: z.string().email().optional(),
-  // Domain the one-time code email comes from; it must pass DKIM/SPF alignment like school mail
-  TODDLE_SENDER_DOMAIN: z.string().transform((s) => s.trim().toLowerCase()).optional(),
-  // Saved Toddle session — a live credential, written owner-only and git-ignored by its suffix
+  // Saved Toddle sign-in, written by `npm run toddle:token` — a live credential, owner-only and
+  // git-ignored by its suffix. Toddle's sign-in has a bot check, so the daemon cannot sign in itself.
   TODDLE_SESSION_PATH: z.string().default('./kid-cal.toddle-session'),
   TODDLE_DIGEST_DAYS: weekdayList.prefault('wed,sun'),
   TODDLE_DIGEST_HOUR: z.coerce.number().int().min(0).max(23).default(19),
 
   // Logging
   LOG_LEVEL: z.enum(['trace', 'debug', 'info', 'warn', 'error', 'fatal']).default('info'),
-}).superRefine((config, ctx) => {
-  if (!config.TODDLE_ENABLED) return;
-  if (!config.TODDLE_EMAIL) {
-    ctx.addIssue({ code: 'custom', path: ['TODDLE_EMAIL'], message: 'Required when TODDLE_ENABLED=true' });
-  }
-  if (!config.TODDLE_SENDER_DOMAIN) {
-    ctx.addIssue({ code: 'custom', path: ['TODDLE_SENDER_DOMAIN'], message: 'Required when TODDLE_ENABLED=true' });
-  } else if (config.SCHOOL_SENDER_DOMAINS.includes(config.TODDLE_SENDER_DOMAIN)) {
-    // Toddle code emails must never enter the school extraction pipeline.
-    ctx.addIssue({
-      code: 'custom',
-      path: ['TODDLE_SENDER_DOMAIN'],
-      message: 'Must not also be listed in SCHOOL_SENDER_DOMAINS',
-    });
-  }
 });
 
 export type Config = z.infer<typeof configSchema>;

@@ -14,16 +14,15 @@ export interface ToddleReader {
 }
 
 /**
- * Upper bound on one digest run. It covers a sign-in that waits up to two minutes for the
- * code email, plus the read, and keeps a stuck Toddle from holding up the next poll cycle.
+ * Upper bound on one digest run: a few paged GraphQL reads. Keeps a stuck Toddle from holding
+ * up the next poll cycle.
  */
 export const TODDLE_STEP_TIMEOUT_MS = 4 * 60 * 1000;
 
 type FailureReason = ToddleErrorCode | 'empty_read' | 'send_failed' | 'unknown';
 
 const FAILURE_TEXT: Record<FailureReason, string> = {
-  auth: 'Toddle sign-in failed',
-  code_timeout: 'the Toddle sign-in code email did not arrive',
+  auth: 'the Toddle sign-in has expired or was signed out. Sign in at web.toddleapp.com and run `npm run toddle:token`',
   unexpected_response: 'Toddle returned something unexpected (its web app may have changed)',
   network: 'Toddle could not be reached',
   timeout: 'Toddle took too long',
@@ -49,8 +48,8 @@ function untilAborted<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
  * Send the Toddle digest if one is due. Returns a health-check problem string, or null.
  *
  * Each scheduled slot gets one attempt. On failure the parent is alerted at once and the slot
- * is marked done, so a broken sign-in waits for the next slot instead of requesting a new code
- * every poll cycle. Never throws.
+ * is marked done, so a broken read waits for the next slot instead of hammering Toddle every
+ * poll cycle. Never throws.
  */
 export async function runToddleDigest(
   stateManager: StateManager,

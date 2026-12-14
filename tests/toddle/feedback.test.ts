@@ -107,7 +107,7 @@ describe('handleToddleReply', () => {
     const outcome = await handleToddleReply(state, 'ignore in-class work', digest());
 
     expect(state.getToddleRules()).toEqual([expect.objectContaining({ type: 'kind', value: 'in_class' })]);
-    expect(outcome.rule).toMatch(/in class/i);
+    expect(outcome.rule).toMatch(/in-class/i);
   });
 
   it('adds class and minimum-days rules', async () => {
