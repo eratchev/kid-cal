@@ -18,6 +18,9 @@ import { sendNotification } from './reminders/telegram.js';
 import { writeHeartbeat } from './heartbeat.js';
 import { pingHealthcheck } from './healthcheck.js';
 import { withRetry } from './retry.js';
+import { runToddleDigest } from './toddle/runner.js';
+import type { ToddleReader } from './toddle/runner.js';
+import { createToddleReader } from './toddle/client.js';
 import { pathToFileURL } from 'url';
 
 // Raw message IDs of unseen emails already skipped as non-school or blocked, so they are not
@@ -374,6 +377,98 @@ export async function shutdown(poller: EmailPoller, signal: string): Promise<voi
   }
 }
 
+/** What one poll cycle needs; the counter persists across cycles. */
+export interface CycleContext {
+  poller: EmailPoller;
+  stateManager: StateManager;
+  /** Null when the Toddle digest is not enabled. */
+  toddleReader: ToddleReader | null;
+  consecutiveImapFailures: number;
+}
+
+/**
+ * One poll cycle. Each step is isolated: a failure is logged, reported as a problem for the
+ * health check, and never stops the steps after it. Returns the problems found.
+ */
+export async function runCycle(context: CycleContext): Promise<string[]> {
+  const logger = getLogger();
+  const { poller, stateManager } = context;
+  const problems: string[] = [];
+
+  // Catches a retired model or revoked key even on days with no school email. Never throws.
+  const modelProblem = await checkModelAvailable();
+  if (modelProblem) {
+    problems.push(modelProblem);
+  }
+
+  // Handle Telegram replies before anything else: a dismissal that arrived overnight
+  // must suppress this morning's reminder, not arrive after it.
+  try {
+    await processFeedback(stateManager);
+  } catch (error) {
+    logger.error({ error }, 'Telegram feedback processing failed');
+    problems.push('Telegram feedback processing failed');
+  }
+
+  // Process emails
+  try {
+    const failedEmails = await processEmails(poller, stateManager);
+    context.consecutiveImapFailures = 0;
+    if (failedEmails > 0) {
+      problems.push(`${failedEmails} email(s) failed to process`);
+    }
+  } catch (error) {
+    context.consecutiveImapFailures++;
+    logger.error(
+      { error, consecutiveFailures: context.consecutiveImapFailures },
+      'Email processing cycle failed',
+    );
+    problems.push(`Email processing cycle failed (${context.consecutiveImapFailures} in a row)`);
+
+    // Alert after 8 consecutive IMAP failures
+    if (context.consecutiveImapFailures >= 8) {
+      context.consecutiveImapFailures = 0;
+      try {
+        await sendNotification(
+          `⚠️ kid-cal: 8 consecutive IMAP failures. Check credentials and connectivity.`
+        );
+      } catch (alertError) {
+        logger.error({ error: alertError }, 'Failed to send IMAP failure alert');
+      }
+    }
+  }
+
+  // Retry orphaned calendar events (missing calendar_event_id)
+  try {
+    await retryOrphanedCalendarEvents(stateManager);
+  } catch (error) {
+    logger.error({ error }, 'Orphaned calendar event retry failed');
+    problems.push('Orphaned calendar event retry failed');
+  }
+
+  // Check and send reminders
+  try {
+    await checkAndSendReminders(stateManager);
+  } catch (error) {
+    logger.error({ error }, 'Reminder check failed');
+    problems.push('Reminder check failed');
+  }
+
+  // Toddle digest last: a sign-in can wait minutes for the code email, and nothing above
+  // should wait on it. It still runs after the replies above, so dismissals already apply.
+  if (context.toddleReader) {
+    try {
+      const toddleProblem = await runToddleDigest(stateManager, context.toddleReader);
+      if (toddleProblem) problems.push(toddleProblem);
+    } catch (error) {
+      logger.error({ error }, 'Toddle digest step failed');
+      problems.push('Toddle digest step failed');
+    }
+  }
+
+  return problems;
+}
+
 async function main(): Promise<void> {
   const config = getConfig();
   const logger = getLogger();
@@ -391,7 +486,6 @@ async function main(): Promise<void> {
   // Initialize email poller
   const poller = new EmailPoller();
 
-  let consecutiveImapFailures = 0;
   let running = true;
 
   // Graceful shutdown
@@ -412,68 +506,14 @@ async function main(): Promise<void> {
   process.on('SIGTERM', () => handleSignal('SIGTERM'));
 
   // Main polling loop
+  const context: CycleContext = {
+    poller,
+    stateManager,
+    toddleReader: createToddleReader(),
+    consecutiveImapFailures: 0,
+  };
   while (running) {
-    // Reported to healthchecks.io at the end of the cycle; any entry turns the ping into a failure.
-    const problems: string[] = [];
-
-    // Catches a retired model or revoked key even on days with no school email. Never throws.
-    const modelProblem = await checkModelAvailable();
-    if (modelProblem) {
-      problems.push(modelProblem);
-    }
-
-    // Handle Telegram replies before anything else: a dismissal that arrived overnight
-    // must suppress this morning's reminder, not arrive after it.
-    try {
-      await processFeedback(stateManager);
-    } catch (error) {
-      logger.error({ error }, 'Telegram feedback processing failed');
-      problems.push('Telegram feedback processing failed');
-    }
-
-    // Process emails
-    try {
-      const failedEmails = await processEmails(poller, stateManager);
-      consecutiveImapFailures = 0;
-      if (failedEmails > 0) {
-        problems.push(`${failedEmails} email(s) failed to process`);
-      }
-    } catch (error) {
-      consecutiveImapFailures++;
-      logger.error(
-        { error, consecutiveFailures: consecutiveImapFailures },
-        'Email processing cycle failed',
-      );
-      problems.push(`Email processing cycle failed (${consecutiveImapFailures} in a row)`);
-
-      // Alert after 8 consecutive IMAP failures
-      if (consecutiveImapFailures >= 8) {
-        consecutiveImapFailures = 0;
-        try {
-          await sendNotification(
-            `⚠️ kid-cal: 8 consecutive IMAP failures. Check credentials and connectivity.`
-          );
-        } catch (alertError) {
-          logger.error({ error: alertError }, 'Failed to send IMAP failure alert');
-        }
-      }
-    }
-
-    // Retry orphaned calendar events (missing calendar_event_id)
-    try {
-      await retryOrphanedCalendarEvents(stateManager);
-    } catch (error) {
-      logger.error({ error }, 'Orphaned calendar event retry failed');
-      problems.push('Orphaned calendar event retry failed');
-    }
-
-    // Check and send reminders
-    try {
-      await checkAndSendReminders(stateManager);
-    } catch (error) {
-      logger.error({ error }, 'Reminder check failed');
-      problems.push('Reminder check failed');
-    }
+    const problems = await runCycle(context);
 
     // Record liveness for the watchdog, whatever happened above: the daemon is cycling.
     // Failures within a cycle have their own alerting.
