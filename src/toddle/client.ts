@@ -118,7 +118,7 @@ interface ReadScope {
 }
 
 /** Error codes and messages that mean "this sign-in is no longer accepted". */
-const AUTH_ERROR = /unauthenticated|unauthori[sz]ed|forbidden|not authenticated|(?:invalid|expired|missing)\s+(?:auth\w*\s+)?(?:token|jwt)|(?:token|jwt)\s+(?:is\s+)?(?:invalid|expired|malformed)/i;
+const AUTH_ERROR = /unauthenticated|unauthori[sz]ed|forbidden|not authori[sz]ed|not authenticated|(?:invalid|expired|missing)[\s_-]*(?:auth\w*[\s_-]*)?(?:token|jwt)|(?:token|jwt)[\s_-]*(?:(?:is|has)\s+)?(?:been\s+)?(?:invalid|expired|malformed)/i;
 
 export class ToddleClient implements ToddleReader {
   constructor(private readonly sessionPath: string) {}

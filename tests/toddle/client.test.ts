@@ -198,8 +198,11 @@ describe('ToddleClient', () => {
     await expect(new ToddleClient(path).readAssignments(signal())).rejects.toEqual(new ToddleError('unexpected_response'));
   });
 
-  it('reports an expired sign-in token as a sign-in problem', async () => {
-    fetchMock.mockResolvedValueOnce(respond({ errors: [{ message: 'jwt expired' }] }));
-    await expect(new ToddleClient(path).readAssignments(signal())).rejects.toEqual(new ToddleError('auth'));
-  });
+  it.each(['jwt expired', 'Token has expired', 'invalid-jwt', 'JWTExpired', 'Not authorized to access getStudentTasks'])(
+    'reports %j as a sign-in problem',
+    async (message) => {
+      fetchMock.mockResolvedValueOnce(respond({ errors: [{ message }] }));
+      await expect(new ToddleClient(path).readAssignments(signal())).rejects.toEqual(new ToddleError('auth'));
+    },
+  );
 });
