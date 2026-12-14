@@ -1,3 +1,4 @@
+import { formatInTimeZone } from 'date-fns-tz';
 import { getConfig } from '../config.js';
 import { getLogger } from '../logger.js';
 import { sendNotification } from '../reminders/telegram.js';
@@ -8,10 +9,20 @@ import { ToddleError } from './errors.js';
 import type { ToddleErrorCode } from './errors.js';
 import { isDigestDue } from './schedule.js';
 
+/** One successful read of the child's assignments. */
+export interface ToddleRead {
+  assignments: ToddleAssignment[];
+  /** When the saved sign-in stops working. */
+  sessionExpiresAt: Date;
+}
+
 /** Reads the child's assignments; must stop work when `signal` aborts. */
 export interface ToddleReader {
-  readAssignments(signal: AbortSignal): Promise<ToddleAssignment[]>;
+  readAssignments(signal: AbortSignal): Promise<ToddleRead>;
 }
+
+/** Start warning this long before the saved sign-in expires, so it never lapses silently. */
+export const SESSION_EXPIRY_WARNING_MS = 14 * 24 * 60 * 60 * 1000;
 
 /**
  * Upper bound on one digest run: a few paged GraphQL reads. Keeps a stuck Toddle from holding
@@ -68,7 +79,7 @@ export async function runToddleDigest(
   let reason: FailureReason;
   try {
     const signal = AbortSignal.timeout(timeoutMs);
-    const assignments = await untilAborted(reader.readAssignments(signal), signal);
+    const { assignments, sessionExpiresAt } = await untilAborted(reader.readAssignments(signal), signal);
     const digest = buildDigest({
       assignments,
       history: stateManager.getToddleItemHistory(),
@@ -95,6 +106,7 @@ export async function runToddleDigest(
         now: now.toISOString(),
       });
       logger.info({ slot, flagged: digest.numbers.length }, 'Toddle digest sent');
+      await warnIfSessionExpiring(sessionExpiresAt, now, config.TIMEZONE);
       return null;
     }
     reason = digest.reason;
@@ -116,5 +128,18 @@ export async function runToddleDigest(
       logger.error({ error: alertError }, 'Failed to send Toddle failure alert');
     }
     return `Toddle digest failed (${why})`;
+  }
+}
+
+/** A heads-up after the digest when the saved sign-in is about to expire. Never throws. */
+async function warnIfSessionExpiring(expiresAt: Date, now: Date, timezone: string): Promise<void> {
+  if (expiresAt.getTime() - now.getTime() > SESSION_EXPIRY_WARNING_MS) return;
+  try {
+    await sendNotification(
+      `⚠️ kid-cal: the Toddle sign-in expires on ${formatInTimeZone(expiresAt, timezone, 'EEE d MMM')}. `
+      + 'Sign in at web.toddleapp.com and run `npm run toddle:token` before then to keep the digest going.',
+    );
+  } catch (error) {
+    getLogger().error({ error }, 'Failed to send Toddle sign-in expiry warning');
   }
 }

@@ -1,0 +1,63 @@
+{
+  "data": {
+    "node": {
+      "id": "1001",
+      "__typename": "FamilyMember",
+      "tasks": {
+        "pageInfo": {
+          "hasNextPage": false,
+          "endCursor": "end"
+        },
+        "totalCount": 2,
+        "edges": [
+          {
+            "itemType": "STUDENT_ASSIGNMENT",
+            "item": {
+              "__typename": "StudentAssignment",
+              "id": "sa-5",
+              "status": "EVALUATED",
+              "assignment": {
+                "id": "a-sa-5",
+                "deadline": "2026-11-19T16:10:00.000Z",
+                "isStudentSubmissionEnabled": true,
+                "course": {
+                  "id": "course-sci",
+                  "title": "Sciences 7"
+                },
+                "content": {
+                  "__typename": "Assessment",
+                  "title": {
+                    "value": "Unit 1 summative"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "itemType": "STUDENT_ASSIGNMENT",
+            "item": {
+              "__typename": "StudentAssignment",
+              "id": "sa-6",
+              "status": "COMPLETED",
+              "assignment": {
+                "id": "a-sa-6",
+                "deadline": "2026-11-05T20:00:00.000Z",
+                "isStudentSubmissionEnabled": true,
+                "course": {
+                  "id": "course-eng",
+                  "title": "English 7"
+                },
+                "content": {
+                  "__typename": "Assessment",
+                  "title": {
+                    "value": "Vocabulary quiz 2"
+                  }
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "data": {
+    "node": {
+      "id": "1001",
+      "__typename": "FamilyMember",
+      "children": [
+        {
+          "id": "2001",
+          "curriculumPrograms": [{ "id": "prog-myp", "__typename": "CurriculumProgram" }],
+          "allCourses": [
+            { "id": "course-eng", "title": "English 7", "academicYears": [{ "id": "year-2026" }], "curriculumProgram": { "id": "prog-myp" } },
+            { "id": "course-math", "title": "Mathematics 7", "academicYears": [{ "id": "year-2026" }], "curriculumProgram": { "id": "prog-myp" } },
+            { "id": "course-sci", "title": "Sciences 7", "academicYears": [{ "id": "year-2026" }], "curriculumProgram": { "id": "prog-myp" } },
+            { "id": "course-old", "title": "English 6", "academicYears": [{ "id": "year-2025" }], "curriculumProgram": { "id": "prog-myp" } },
+            { "id": "course-club", "title": "Robotics Club", "academicYears": [{ "id": "year-2026" }], "curriculumProgram": { "id": "prog-other" } }
+          ],
+          "academicYears": [
+            { "id": "year-2025", "isCurrentAcademicYear": false },
+            { "id": "year-2026", "isCurrentAcademicYear": true }
+          ],
+          "__typename": "Student"
+        }
+      ]
+    }
+  }
+}

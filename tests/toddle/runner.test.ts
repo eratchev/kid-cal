@@ -34,8 +34,12 @@ const overdue: ToddleAssignment = {
   status: 'overdue', kind: 'online_submission', kindFromToddle: true,
 };
 
-function reader(result: () => Promise<ToddleAssignment[]>) {
-  return { readAssignments: vi.fn((_signal: AbortSignal) => result()) };
+const FAR_EXPIRY = new Date('2027-12-14T00:00:00Z');
+
+function reader(result: () => Promise<ToddleAssignment[]>, sessionExpiresAt: Date = FAR_EXPIRY) {
+  return {
+    readAssignments: vi.fn(async (_signal: AbortSignal) => ({ assignments: await result(), sessionExpiresAt })),
+  };
 }
 
 describe('runToddleDigest', () => {
@@ -102,7 +106,7 @@ describe('runToddleDigest', () => {
     let seenSignal: AbortSignal | undefined;
     const hanging = { readAssignments: vi.fn((signal: AbortSignal) => {
       seenSignal = signal;
-      return new Promise<ToddleAssignment[]>(() => {});
+      return new Promise<never>(() => {});
     }) };
 
     const problem = await runToddleDigest(state, hanging, NOW, 20);
@@ -131,4 +135,22 @@ describe('runToddleDigest', () => {
     expect(alert).not.toContain('SECRET123');
     expect(alert).not.toContain('Alex');
   });
+
+  it('warns after the digest when the saved sign-in expires within two weeks', async () => {
+    await runToddleDigest(state, reader(async () => [overdue], new Date('2026-12-24T12:00:00Z')), NOW);
+
+    expect(mockSendNotification).toHaveBeenCalledTimes(2);
+    expect(mockSendNotification.mock.calls[1][0]).toMatch(/expires on Thu 24 Dec[\s\S]*toddle:token/);
+  });
+
+  it('says nothing about the sign-in while it has months left', async () => {
+    await runToddleDigest(state, reader(async () => [overdue]), NOW);
+    expect(mockSendNotification).toHaveBeenCalledTimes(1);
+  });
+
+  it('tells the parent how to fix an expired sign-in', async () => {
+    await runToddleDigest(state, reader(async () => { throw new ToddleError('auth'); }), NOW);
+    expect(mockSendNotification.mock.calls[0][0]).toContain('npm run toddle:token');
+  });
 });
+
