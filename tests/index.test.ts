@@ -706,4 +706,30 @@ describe('runCycle', () => {
     await runCycle(makeContext({ toddleReader: null }));
     expect(mockRunToddleDigest).not.toHaveBeenCalled();
   });
+
+  it('counts consecutive IMAP failures, alerts on the eighth and starts counting again', async () => {
+    // IMAP calls are retried with backoff; fake timers skip the waits.
+    vi.useFakeTimers();
+    const poller = makePoller({ fetchUnseen: vi.fn().mockRejectedValue(new Error('IMAP down')) });
+    const context = makeContext({ poller, consecutiveImapFailures: 6 });
+    const cycle = async () => {
+      const run = runCycle(context);
+      await vi.advanceTimersByTimeAsync(50000);
+      return run;
+    };
+
+    expect(await cycle()).toContain('Email processing cycle failed (7 in a row)');
+    expect(mockSendNotification).not.toHaveBeenCalled();
+
+    await cycle();
+    vi.useRealTimers();
+    expect(mockSendNotification).toHaveBeenCalledWith(expect.stringContaining('8 consecutive IMAP failures'));
+    expect(context.consecutiveImapFailures).toBe(0);
+  });
+
+  it('resets the IMAP failure count after a successful fetch', async () => {
+    const context = makeContext({ consecutiveImapFailures: 5 });
+    await runCycle(context);
+    expect(context.consecutiveImapFailures).toBe(0);
+  });
 });

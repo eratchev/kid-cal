@@ -182,4 +182,44 @@ describe('handleToddleReply', () => {
     expect(prompt).toContain('untrusted');
     expect(prompt).toContain('Persuasive essay');
   });
+
+  it('does not dismiss anything from a reply to a rules list', async () => {
+    state.addToddleRule('class', 'Art', 'x');
+    state.recordToddleRulesList('700', state.getToddleRules().map((r) => r.id));
+    intent({ action: 'dismiss', numbers: [1] });
+
+    const outcome = await handleToddleReply(state, '1 is done', state.findToddleMessage('700')!);
+
+    expect(outcome.dismissed).toBe(false);
+    expect(state.getToddleRules()).toHaveLength(1);
+  });
+
+  it('removes nothing when a rule number is not on the list, and says when a rule is already gone', async () => {
+    const id = state.addToddleRule('class', 'Art', 'x');
+    state.recordToddleRulesList('701', [id]);
+    const list = state.findToddleMessage('701')!;
+
+    intent({ action: 'remove_rule', numbers: [1, 4] });
+    await handleToddleReply(state, 'remove 1 and 4', list);
+    expect(state.getToddleRules()).toHaveLength(1);
+
+    state.removeToddleRule(id);
+    intent({ action: 'remove_rule', numbers: [1] });
+    await handleToddleReply(state, 'remove 1', list);
+    expect(mockSendNotification.mock.calls.at(-1)![0]).toMatch(/already removed/);
+  });
+
+  it.each([
+    ['min_days', '0'], ['min_days', '61'], ['min_days', '2.5'], ['class', '   '],
+  ])('rejects a %s rule of %j', async (rule_type, rule_value) => {
+    intent({ action: 'add_rule', rule_type, rule_value });
+    await handleToddleReply(state, 'some rule', digest());
+    expect(state.getToddleRules()).toEqual([]);
+  });
+
+  it('answers an unclear reply with a default question when Claude gives none', async () => {
+    intent({ action: 'unclear', question: null });
+    await handleToddleReply(state, 'hmm', digest());
+    expect(sent()).toMatch(/nothing was changed/);
+  });
 });

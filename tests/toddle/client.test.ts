@@ -168,4 +168,28 @@ describe('ToddleClient', () => {
 
     await expect(new ToddleClient(path).readAssignments(controller.signal)).rejects.toEqual(new ToddleError('timeout'));
   });
+
+  it('reports a request that hits its own time limit as a timeout', async () => {
+    fetchMock.mockRejectedValueOnce(new DOMException('The operation timed out.', 'TimeoutError'));
+    await expect(new ToddleClient(path).readAssignments(signal())).rejects.toEqual(new ToddleError('timeout'));
+  });
+
+  it('falls back to safe labels when Toddle leaves fields out, and skips non-assignments', async () => {
+    fetchMock.mockImplementation(async (_url: string, init: RequestInit) => {
+      const body = JSON.parse(String(init.body)) as Body;
+      if (body.operationName === 'getMergedChildren') return respond(fixture('merged-children'));
+      const edges = body.variables.filters.completionStatus === 'TODO' ? [
+        { itemType: 'STUDENT_ASSIGNMENT', item: { id: 'bare', status: 'OVERDUE', assignment: { deadline: null, isStudentSubmissionEnabled: null, course: null, content: null } } },
+        { itemType: 'PROJECT_DEADLINE', item: { id: 'project' } },
+        { itemType: 'STUDENT_ASSIGNMENT', item: null },
+      ] : [];
+      return respond({ data: { node: { tasks: { pageInfo: { hasNextPage: false, endCursor: null }, edges } } } });
+    });
+
+    const { assignments } = await new ToddleClient(path).readAssignments(signal());
+
+    expect(assignments).toEqual([{
+      toddleId: 'bare', title: '(untitled)', className: '(no class)', dueDate: null, status: 'overdue', kind: 'unclear',
+    }]);
+  });
 });

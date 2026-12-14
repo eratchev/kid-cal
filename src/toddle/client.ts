@@ -217,8 +217,10 @@ export class ToddleClient implements ToddleReader {
         body: JSON.stringify({ operationName, query, variables }),
         signal: AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]),
       });
-    } catch {
-      throw new ToddleError(signal.aborted ? 'timeout' : 'network');
+    } catch (error) {
+      // The run's limit or this request's own limit: either way Toddle took too long.
+      const timedOut = signal.aborted || (error instanceof Error && error.name === 'TimeoutError');
+      throw new ToddleError(timedOut ? 'timeout' : 'network');
     }
 
     if (response.status === 401 || response.status === 403) throw new ToddleError('auth');
