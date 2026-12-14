@@ -192,4 +192,14 @@ describe('ToddleClient', () => {
       toddleId: 'bare', title: '(untitled)', className: '(no class)', dueDate: null, status: 'overdue', kind: 'unclear',
     }]);
   });
+
+  it('does not mistake a GraphQL error that merely mentions a token for a sign-in problem', async () => {
+    fetchMock.mockResolvedValueOnce(respond({ errors: [{ message: 'Syntax Error: Unexpected token "}"' }] }));
+    await expect(new ToddleClient(path).readAssignments(signal())).rejects.toEqual(new ToddleError('unexpected_response'));
+  });
+
+  it('reports an expired sign-in token as a sign-in problem', async () => {
+    fetchMock.mockResolvedValueOnce(respond({ errors: [{ message: 'jwt expired' }] }));
+    await expect(new ToddleClient(path).readAssignments(signal())).rejects.toEqual(new ToddleError('auth'));
+  });
 });

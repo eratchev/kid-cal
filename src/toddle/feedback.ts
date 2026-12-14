@@ -56,6 +56,11 @@ export function describeRule(rule: Pick<ToddleRule, 'type' | 'value'>): string {
   }
 }
 
+/** Teacher-written text on one line with no angle brackets, so it cannot close the untrusted block. */
+function oneLine(value: string): string {
+  return value.replace(/[<>\r\n]+/g, ' ');
+}
+
 function buildUserPrompt(text: string, message: ToddleMessage, stateManager: StateManager): string {
   const refs = [...message.numbers.entries()];
   let listing: string;
@@ -64,7 +69,7 @@ function buildUserPrompt(text: string, message: ToddleMessage, stateManager: Sta
     listing = refs
       .map(([number, id]) => {
         const item = summaries.get(id);
-        return `${number}. [${item?.className ?? '?'}] ${item?.title ?? '?'}`;
+        return `${number}. [${oneLine(item?.className ?? '?')}] ${oneLine(item?.title ?? '?')}`;
       })
       .join('\n');
   } else {
@@ -72,7 +77,7 @@ function buildUserPrompt(text: string, message: ToddleMessage, stateManager: Sta
     listing = refs
       .map(([number, id]) => {
         const rule = rules.get(id);
-        return `${number}. ${rule ? describeRule(rule) : '(already removed)'}`;
+        return `${number}. ${rule ? oneLine(describeRule(rule)) : '(already removed)'}`;
       })
       .join('\n');
   }
@@ -104,11 +109,25 @@ async function classify(text: string, message: ToddleMessage, stateManager: Stat
 }
 
 /** The rule an add_rule intent describes, or null if its value is not valid for its type. */
-function validRule(intent: Intent): { type: ToddleRuleType; value: string } | null {
+/**
+ * The class a rule names, spelled as Toddle spells it: an exact (case-insensitive) match, else the
+ * one class whose name contains it ("art" → "Visual Arts 7"). Null when none or several match.
+ */
+function resolveClass(value: string, classNames: string[]): string | null {
+  const wanted = value.toLowerCase();
+  const exact = classNames.find((c) => c.toLowerCase() === wanted);
+  if (exact) return exact;
+  const partial = classNames.filter((c) => c.toLowerCase().includes(wanted));
+  return partial.length === 1 ? partial[0] : null;
+}
+
+function validRule(intent: Intent, classNames: string[]): { type: ToddleRuleType; value: string } | null {
   const value = intent.rule_value?.trim() ?? '';
   switch (intent.rule_type) {
-    case 'class':
-      return value ? { type: 'class', value } : null;
+    case 'class': {
+      const className = value ? resolveClass(value, classNames) : null;
+      return className ? { type: 'class', value: className } : null;
+    }
     case 'kind':
       return (RULE_KINDS as readonly string[]).includes(value) ? { type: 'kind', value } : null;
     case 'min_days': {
@@ -165,7 +184,14 @@ export async function handleToddleReply(
     }
 
     case 'add_rule': {
-      const rule = validRule(intent);
+      const classNames = stateManager.getToddleClassNames();
+      const rule = validRule(intent, classNames);
+      if (!rule && intent.rule_type === 'class') {
+        await sendNotification(
+          `I could not match that to one class — nothing was changed. Toddle's classes: ${classNames.join(', ')}.`,
+        );
+        return unchanged;
+      }
       if (!rule) {
         await sendNotification(
           'I could not turn that into a rule — nothing was changed. Try "don\'t flag Art", "ignore in-class work" or "only flag after 2 days".',

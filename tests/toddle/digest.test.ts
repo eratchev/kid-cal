@@ -141,4 +141,22 @@ describe('buildDigest', () => {
     expect(text).toContain('1. Must show');
     expect(text).toMatch(/and \d+ more/);
   });
+
+  it('keeps a long overdue list within Telegram limits, numbering only what it shows', () => {
+    const overdue = Array.from({ length: 120 }, (_, i) => item({
+      toddleId: `o${i}`, title: `Overdue assignment with a fairly long title number ${i}`, className: `Class ${i % 7}`,
+    }));
+
+    const result = build(overdue);
+    if (!result.ok) throw new Error('expected a digest');
+
+    expect(result.text.length).toBeLessThanOrEqual(TELEGRAM_MAX_LENGTH);
+    const shown = result.numbers.length;
+    expect(shown).toBeGreaterThan(10);
+    expect(shown).toBeLessThan(120);
+    expect(result.text).toContain(`${shown}. `);
+    expect(result.text).not.toContain(`${shown + 1}. `);
+    expect(result.text).toContain(`…and ${120 - shown} more not shown`);
+    expect(result.text).toContain('Reply with a number');
+  });
 });

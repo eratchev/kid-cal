@@ -62,7 +62,7 @@ describe('StateManager — Toddle', () => {
     });
 
     it('keeps one row per Toddle id and the first time it was seen overdue', () => {
-      const first = { telegramMessageId: '100', numbers: [], slot: 's1', now: '2026-12-13T00:00:00.000Z' };
+      const first = { telegramMessageId: '100', numbers: [{ number: 1, toddleId: 'a1' }], slot: 's1', now: '2026-12-13T00:00:00.000Z' };
       manager.recordToddleDigest({ ...first, assignments: [assignment()] });
       manager.recordToddleDigest({
         ...first, telegramMessageId: '101', slot: 's2', now: '2026-12-16T00:00:00.000Z',
@@ -168,5 +168,32 @@ describe('StateManager — Toddle', () => {
       expect(message?.type).toBe('rules');
       expect(message?.numbers.get(1)).toBe(String(id));
     });
+  });
+
+  it('starts the overdue clock only for items a digest showed', () => {
+    manager.recordToddleDigest({
+      telegramMessageId: '300',
+      assignments: [assignment({ toddleId: 'shown' }), assignment({ toddleId: 'hidden' })],
+      numbers: [{ number: 1, toddleId: 'shown' }],
+      slot: 's1',
+      now: '2026-12-13T00:01:00.000Z',
+    });
+
+    const history = manager.getToddleItemHistory();
+    expect(history.get('shown')?.firstSeenOverdueAt).toBe('2026-12-13T00:01:00.000Z');
+    expect(history.get('hidden')?.firstSeenOverdueAt).toBeNull();
+    expect(history.get('hidden')?.lastStatus).toBe('overdue');
+  });
+
+  it('lists the class names Toddle has sent', () => {
+    manager.recordToddleDigest({
+      telegramMessageId: null,
+      assignments: [assignment({ toddleId: 'a', className: 'Visual Arts 7' }), assignment({ toddleId: 'b', className: 'English' }),
+        assignment({ toddleId: 'c', className: 'English' })],
+      numbers: [],
+      slot: 's1',
+      now: '2026-12-13T00:01:00.000Z',
+    });
+    expect(manager.getToddleClassNames()).toEqual(['English', 'Visual Arts 7']);
   });
 });

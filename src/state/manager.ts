@@ -465,19 +465,25 @@ export class StateManager {
   }): void {
     const upsert = this.db.prepare(`
       INSERT INTO toddle_items (toddle_id, title, class_name, last_status, first_seen_overdue_at)
-      VALUES (@toddleId, @title, @className, @status, CASE WHEN @status = 'overdue' THEN @now END)
+      VALUES (@toddleId, @title, @className, @status, CASE WHEN @status = 'overdue' AND @shown = 1 THEN @now END)
       ON CONFLICT(toddle_id) DO UPDATE SET
         title = excluded.title,
         class_name = excluded.class_name,
         last_status = excluded.last_status,
         first_seen_overdue_at = CASE
-          WHEN excluded.last_status = 'overdue' THEN COALESCE(toddle_items.first_seen_overdue_at, @now)
+          WHEN excluded.last_status = 'overdue' THEN COALESCE(toddle_items.first_seen_overdue_at, excluded.first_seen_overdue_at)
         END
     `);
 
+    // The overdue clock starts when a digest first lists an item, so one hidden by a rule (or cut
+    // for length) still shows as new, with a true "overdue since", once it is listed.
+    const shown = new Set(digest.numbers.map((n) => n.toddleId));
     this.transaction(() => {
       for (const a of digest.assignments) {
-        upsert.run({ toddleId: a.toddleId, title: a.title, className: a.className, status: a.status, now: digest.now });
+        upsert.run({
+          toddleId: a.toddleId, title: a.title, className: a.className, status: a.status,
+          shown: shown.has(a.toddleId) ? 1 : 0, now: digest.now,
+        });
       }
       if (digest.telegramMessageId !== null) {
         this.insertToddleMessage(
@@ -488,6 +494,12 @@ export class StateManager {
       }
       this.setAppState(TODDLE_LAST_SLOT_KEY, digest.slot);
     });
+  }
+
+  /** Every class name Toddle has sent, alphabetically, for resolving "don't flag Art" replies. */
+  getToddleClassNames(): string[] {
+    return (this.db.prepare('SELECT DISTINCT class_name FROM toddle_items ORDER BY class_name').all() as { class_name: string }[])
+      .map((r) => r.class_name);
   }
 
   /** Mark a slot as run without a digest (it failed), so it is not retried before the next slot. */
@@ -555,7 +567,7 @@ export class StateManager {
     const result = this.db.prepare(
       'INSERT INTO toddle_rules (type, value, source_text) VALUES (?, ?, ?)'
     ).run(type, value, sourceText);
-    this.logger.info({ type, value }, 'Toddle rule added');
+    this.logger.info({ type, id: Number(result.lastInsertRowid) }, 'Toddle rule added');
     return Number(result.lastInsertRowid);
   }
 

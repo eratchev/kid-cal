@@ -98,13 +98,21 @@ export async function runToddleDigest(
       if (messageId === undefined) {
         reason = 'send_failed';
       } else {
-        stateManager.recordToddleDigest({
-          telegramMessageId: messageId,
-          assignments,
-          numbers: digest.numbers,
-          slot,
-          now: now.toISOString(),
-        });
+        try {
+          stateManager.recordToddleDigest({
+            telegramMessageId: messageId,
+            assignments,
+            numbers: digest.numbers,
+            slot,
+            now: now.toISOString(),
+          });
+        } catch (error) {
+          // The parent has the digest; only replies to it are lost. Say exactly that.
+          logger.error({ error }, 'Toddle digest sent but not saved');
+          markSlotHandled(stateManager, slot);
+          await alert("⚠️ kid-cal: The Toddle digest went out, but I couldn't save it, so replies to it won't be understood.");
+          return 'Toddle digest sent but not saved';
+        }
         logger.info({ slot, flagged: digest.numbers.length }, 'Toddle digest sent');
         await warnIfSessionExpiring(sessionExpiresAt, now, config.TIMEZONE);
         return null;
@@ -116,15 +124,27 @@ export async function runToddleDigest(
     logger.error({ reason, errorName: error instanceof Error ? error.name : typeof error }, 'Toddle digest run failed');
   }
 
-  stateManager.markToddleSlotHandled(slot);
-  try {
-    await sendNotification(
-      `⚠️ kid-cal: No Toddle digest this time — ${FAILURE_TEXT[reason]}. I'll try again at the next scheduled digest.`,
-    );
-  } catch (alertError) {
-    logger.error({ error: alertError }, 'Failed to send Toddle failure alert');
-  }
+  markSlotHandled(stateManager, slot);
+  await alert(`⚠️ kid-cal: No Toddle digest this time — ${FAILURE_TEXT[reason]}. I'll try again at the next scheduled digest.`);
   return `Toddle digest failed (${reason})`;
+}
+
+/** Mark the slot done so it is not retried. Never throws: a slot that stays open retries next cycle. */
+function markSlotHandled(stateManager: StateManager, slot: string): void {
+  try {
+    stateManager.markToddleSlotHandled(slot);
+  } catch (error) {
+    getLogger().error({ error }, 'Failed to mark Toddle digest slot handled');
+  }
+}
+
+/** Tell the parent about a Toddle problem. Never throws. */
+async function alert(text: string): Promise<void> {
+  try {
+    await sendNotification(text);
+  } catch (error) {
+    getLogger().error({ error }, 'Failed to send Toddle alert');
+  }
 }
 
 /** A heads-up after the digest when the saved sign-in is about to expire. Never throws. */

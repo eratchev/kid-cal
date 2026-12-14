@@ -68,6 +68,9 @@ function byClass(items: ToddleAssignment[]): ToddleAssignment[] {
  * often means Toddle changed or the session loaded a blank page than that a child has no work,
  * and a false "nothing overdue" is the one outcome this digest must never produce.
  */
+/** Room kept for the "…and N more not shown" line when the overdue list is cut short. */
+const MORE_LINE_RESERVE = 80;
+
 export function buildDigest({ assignments, history, rules, now, timezone }: DigestInput): DigestResult {
   if (assignments.length === 0) return { ok: false, reason: 'empty_read' };
 
@@ -89,33 +92,6 @@ export function buildDigest({ assignments, history, rules, now, timezone }: Dige
     }
   }
 
-  const numbers: { number: number; toddleId: string }[] = [];
-  const lines: string[] = [];
-
-  const section = (heading: string, items: ToddleAssignment[]): void => {
-    if (items.length === 0) return;
-    lines.push('', heading);
-    let currentClass: string | null = null;
-    for (const item of byClass(items)) {
-      if (item.className !== currentClass) {
-        currentClass = item.className;
-        lines.push(currentClass);
-      }
-      const number = numbers.length + 1;
-      numbers.push({ number, toddleId: item.toddleId });
-      const since = history.get(item.toddleId)?.firstSeenOverdueAt;
-      const when = since
-        ? `overdue since ${showDay(localDay(since, timezone), timezone)}`
-        : item.dueDate ? `due ${showDay(localDay(item.dueDate, timezone), timezone)}` : 'no due date';
-      lines.push(` ${number}. ${item.title} — ${when} · ${KIND_LABELS[item.kind]}`);
-    }
-  };
-
-  const flagged = fresh.length + still.length;
-  lines.push(flagged > 0 ? `📚 Toddle — ${flagged} overdue` : '✅ Toddle — Nothing overdue.');
-  section('New since last digest:', fresh);
-  section('Still overdue:', still);
-
   const dueSoon = assignments.filter((a) => {
     if (a.status !== 'pending' || !a.dueDate) return false;
     const ahead = differenceInCalendarDays(parseISO(localDay(a.dueDate, timezone)), parseISO(today));
@@ -130,20 +106,57 @@ export function buildDigest({ assignments, history, rules, now, timezone }: Dige
     }).length;
     counts.push(`Completed since last digest: ${completedSince}.`);
   }
-  lines.push('', counts.join(' '));
+  const countsLine = `\n\n${counts.join(' ')}`;
 
+  const flagged = fresh.length + still.length;
   const footer = flagged > 0
     ? '\nReply with a number to dismiss ("3 was handed in on paper") or a rule ("ignore in-class work"). Reply "rules" to see rules.'
     : '';
-  const body = lines.join('\n');
+
+  // Items are listed until the message would outgrow Telegram's limit; the rest are counted, not
+  // numbered, so the digest still sends and every number in it can be replied to.
+  const budget = TELEGRAM_MAX_LENGTH - countsLine.length - footer.length - MORE_LINE_RESERVE;
+  const numbers: { number: number; toddleId: string }[] = [];
+  let body = flagged > 0 ? `📚 Toddle — ${flagged} overdue` : '✅ Toddle — Nothing overdue.';
+  let full = false;
+
+  const section = (heading: string, items: ToddleAssignment[]): void => {
+    if (items.length === 0 || full) return;
+    let chunk = `\n\n${heading}`;
+    let currentClass: string | null = null;
+    for (const item of byClass(items)) {
+      const number = numbers.length + 1;
+      const since = history.get(item.toddleId)?.firstSeenOverdueAt;
+      const when = since
+        ? `overdue since ${showDay(localDay(since, timezone), timezone)}`
+        : item.dueDate ? `due ${showDay(localDay(item.dueDate, timezone), timezone)}` : 'no due date';
+      const classLine = item.className !== currentClass ? `\n${item.className}` : '';
+      const line = `${classLine}\n ${number}. ${item.title} — ${when} · ${KIND_LABELS[item.kind]}`;
+      if (body.length + chunk.length + line.length > budget) {
+        full = true;
+        break;
+      }
+      chunk += line;
+      currentClass = item.className;
+      numbers.push({ number, toddleId: item.toddleId });
+    }
+    if (chunk.includes('\n ')) body += chunk;
+  };
+
+  section('New since last digest:', fresh);
+  section('Still overdue:', still);
+  const unlisted = flagged - numbers.length;
+  if (unlisted > 0) body += `\n…and ${unlisted} more not shown — reply with a rule to narrow the list.`;
+  body += countsLine;
+
   const text = `${body}${hiddenSection(hidden, TELEGRAM_MAX_LENGTH - body.length - footer.length)}${footer}`;
   return { ok: true, text, numbers };
 }
 
 /** "Hidden (N): a, b, …" fitted into `budget` characters, ending "and N more" when cut short. */
 function hiddenSection(hidden: string[], budget: number): string {
-  if (hidden.length === 0) return '';
   const head = `\n\nHidden (${hidden.length}): `;
+  if (hidden.length === 0 || head.length + `and ${hidden.length} more`.length > budget) return '';
   let shown = 0;
   let text = head;
   for (const title of hidden) {

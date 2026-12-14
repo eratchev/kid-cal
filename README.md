@@ -136,7 +136,8 @@ the item is left untouched and the reply says so — a failure never silently de
 Optional (`TODDLE_ENABLED=true`). Twice a week — Wednesday and Sunday at 19:00 by default — kid-cal
 reads the child's assignments from Toddle and sends one Telegram digest of everything overdue:
 newly overdue items first, then those still overdue since an earlier digest, grouped by class
-and numbered. A short line covers what is due in the next three days and what was completed
+and numbered. A list too long for one Telegram message ends with how many more were left out.
+A short line covers what is due in the next three days and what was completed
 since the last digest.
 
 Toddle has no parent API. kid-cal sends the same two GraphQL queries the parent's To-dos page in
@@ -149,7 +150,8 @@ Reply to a digest to tune it:
 
 - **Dismiss** — "3 was handed in on paper" stops flagging item 3.
 - **Add a rule** — "ignore in-class work", "don't flag Art", "only flag after 2 days".
-  In-class means work Toddle marks as not handed in online.
+  In-class means work Toddle marks as not handed in online. A class rule is matched to the class
+  names Toddle uses ("Art" → "Visual Arts 7"); if it matches none or several, kid-cal lists them.
 - **See or remove rules** — reply "rules", then reply "remove 2" to the list.
 
 Claude only proposes the action; every number and value is checked against what was sent

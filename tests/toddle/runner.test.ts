@@ -153,5 +153,25 @@ describe('runToddleDigest', () => {
     await runToddleDigest(state, reader(async () => { throw new ToddleError('auth'); }), NOW);
     expect(mockSendNotification.mock.calls[0][0]).toContain('npm run toddle:token');
   });
-});
 
+  it('says replies will not work, instead of "no digest", when a sent digest cannot be saved', async () => {
+    vi.spyOn(state, 'recordToddleDigest').mockImplementation(() => { throw new Error('disk I/O error'); });
+
+    const problem = await runToddleDigest(state, reader(async () => [overdue]), NOW);
+
+    expect(problem).toBe('Toddle digest sent but not saved');
+    expect(mockSendNotification).toHaveBeenCalledTimes(2);
+    expect(mockSendNotification.mock.calls[1][0]).toMatch(/replies to it won't be understood/);
+    expect(mockSendNotification.mock.calls[1][0]).not.toMatch(/No Toddle digest/);
+    expect(state.getToddleLastSlot()).toBe(SLOT);
+  });
+
+  it('still alerts and does not throw when the slot cannot be marked', async () => {
+    vi.spyOn(state, 'markToddleSlotHandled').mockImplementation(() => { throw new Error('database is locked'); });
+
+    const problem = await runToddleDigest(state, reader(async () => { throw new ToddleError('network'); }), NOW);
+
+    expect(problem).toBe('Toddle digest failed (network)');
+    expect(mockSendNotification).toHaveBeenCalledWith(expect.stringMatching(/No Toddle digest this time/));
+  });
+});

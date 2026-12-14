@@ -13,8 +13,12 @@ const REQUEST_TIMEOUT_MS = 30_000;
 /** The page size the Toddle web app itself uses. */
 const PAGE_SIZE = 10;
 
-/** Guard against a server that never stops reporting another page. */
-const MAX_PAGES = 50;
+/**
+ * Guard against a server that never stops reporting another page (a repeated cursor is caught
+ * separately). Completed work grows all year, so this allows ~2000 items per status — several
+ * times a school year's worth — while staying inside the digest step's time limit.
+ */
+const MAX_PAGES = 200;
 
 /*
  * Toddle has no public parent API. These are trimmed copies of the queries web.toddleapp.com
@@ -114,7 +118,7 @@ interface ReadScope {
 }
 
 /** Error codes and messages that mean "this sign-in is no longer accepted". */
-const AUTH_ERROR = /unauth|forbidden|not authori[sz]ed|jwt|token/i;
+const AUTH_ERROR = /unauthenticated|unauthori[sz]ed|forbidden|not authenticated|(?:invalid|expired|missing)\s+(?:auth\w*\s+)?(?:token|jwt)|(?:token|jwt)\s+(?:is\s+)?(?:invalid|expired|malformed)/i;
 
 export class ToddleClient implements ToddleReader {
   constructor(private readonly sessionPath: string) {}
