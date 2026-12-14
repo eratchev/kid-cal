@@ -1,9 +1,7 @@
 import { differenceInCalendarDays, parseISO } from 'date-fns';
 import { formatInTimeZone, fromZonedTime } from 'date-fns-tz';
+import { TELEGRAM_MAX_LENGTH } from '../reminders/telegram.js';
 import type { ToddleAssignment, ToddleItemHistory, ToddleKind, ToddleRule } from '../types.js';
-
-/** Telegram rejects messages longer than this. */
-export const TELEGRAM_MAX_LENGTH = 4096;
 
 /** "Coming up" counts pending work due within this many days. */
 const DUE_SOON_DAYS = 3;
@@ -32,7 +30,7 @@ function localDay(iso: string, timezone: string): string {
 }
 
 function showDay(day: string, timezone: string): string {
-  return formatInTimeZone(fromZonedTime(`${day}T12:00:00`, timezone), timezone, 'EEE d MMM');
+  return formatInTimeZone(fromZonedTime(`${day}T12:00:00`, timezone), timezone, 'EEE, MMM d');
 }
 
 function daysOverdue(item: ToddleAssignment, today: string, timezone: string): number {
@@ -47,7 +45,8 @@ function hidingRule(item: ToddleAssignment, rules: ToddleRule[], days: number): 
       case 'class':
         return item.className.trim().toLowerCase() === rule.value.trim().toLowerCase();
       case 'kind':
-        return item.kindFromToddle && item.kind === rule.value;
+        // Rules only ever name a kind Toddle supplies, so a guessed ("unclear") kind never matches.
+        return item.kind === rule.value;
       case 'min_days':
         return days < Number(rule.value);
     }

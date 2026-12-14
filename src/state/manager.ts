@@ -464,16 +464,15 @@ export class StateManager {
     now: string;
   }): void {
     const upsert = this.db.prepare(`
-      INSERT INTO toddle_items (toddle_id, title, class_name, last_status, first_seen_overdue_at, last_seen_at)
-      VALUES (@toddleId, @title, @className, @status, CASE WHEN @status = 'overdue' THEN @now END, @now)
+      INSERT INTO toddle_items (toddle_id, title, class_name, last_status, first_seen_overdue_at)
+      VALUES (@toddleId, @title, @className, @status, CASE WHEN @status = 'overdue' THEN @now END)
       ON CONFLICT(toddle_id) DO UPDATE SET
         title = excluded.title,
         class_name = excluded.class_name,
         last_status = excluded.last_status,
         first_seen_overdue_at = CASE
-          WHEN excluded.last_status = 'overdue' THEN COALESCE(toddle_items.first_seen_overdue_at, excluded.last_seen_at)
-        END,
-        last_seen_at = excluded.last_seen_at
+          WHEN excluded.last_status = 'overdue' THEN COALESCE(toddle_items.first_seen_overdue_at, @now)
+        END
     `);
 
     this.transaction(() => {

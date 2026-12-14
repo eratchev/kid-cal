@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { buildDigest, TELEGRAM_MAX_LENGTH } from '../../src/toddle/digest.js';
+import { buildDigest } from '../../src/toddle/digest.js';
+import { TELEGRAM_MAX_LENGTH } from '../../src/reminders/telegram.js';
 import type { ToddleAssignment, ToddleItemHistory, ToddleRule } from '../../src/types.js';
 
 const TZ = 'America/New_York';
@@ -14,7 +15,6 @@ function item(overrides: Partial<ToddleAssignment> = {}): ToddleAssignment {
     dueDate: '2026-12-14',
     status: 'overdue',
     kind: 'online_submission',
-    kindFromToddle: true,
     ...overrides,
   };
 }
@@ -65,7 +65,7 @@ describe('buildDigest', () => {
       new Map([['a1', { lastStatus: 'overdue', firstSeenOverdueAt: '2026-12-13T23:00:00.000Z', dismissedAt: null }]]),
     ));
     expect(text).toContain('Still overdue');
-    expect(text).toContain('overdue since Sun 13 Dec');
+    expect(text).toContain('overdue since Sun, Dec 13');
   });
 
   it('Covers AE3: a kind rule hides only items whose kind came from Toddle, and lists them as hidden', () => {
@@ -74,7 +74,7 @@ describe('buildDigest', () => {
       item({ toddleId: 'c1', title: 'Map quiz', kind: 'in_class' }),
       item({ toddleId: 'c2', title: 'Poster', kind: 'in_class' }),
       item({ toddleId: 'c3', title: 'Group talk', kind: 'in_class' }),
-      item({ toddleId: 'g1', title: 'Reading notes', kind: 'unclear', kindFromToddle: false }),
+      item({ toddleId: 'g1', title: 'Reading notes', kind: 'unclear' }),
       item({ toddleId: 'o1', title: 'Online essay' }),
     ], new Map(), rules);
 

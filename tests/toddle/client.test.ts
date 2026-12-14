@@ -13,15 +13,13 @@ vi.mock('../../src/logger.js', () => ({
 import { ToddleClient } from '../../src/toddle/client.js';
 import { saveSession } from '../../src/toddle/session.js';
 import { ToddleError } from '../../src/toddle/errors.js';
+import { makeToken } from './helpers.js';
 
 const fixture = (name: string) =>
   JSON.parse(readFileSync(new URL(`../fixtures/toddle/${name}.json`, import.meta.url), 'utf8'));
 
-function jwt(claims: Record<string, unknown>): string {
-  const part = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url');
-  return `${part({ alg: 'HS256' })}.${part(claims)}.sig`;
-}
-const TOKEN = jwt({ id: '1001', ut: 'parent', region: 'us-east-1', exp: Math.floor(Date.UTC(2027, 11, 14) / 1000) });
+
+const TOKEN = makeToken({ id: '1001', ut: 'parent', region: 'us-east-1', exp: Math.floor(Date.UTC(2027, 11, 14) / 1000) });
 
 type Body = { operationName: string; variables: Record<string, any> };
 
@@ -73,9 +71,9 @@ describe('ToddleClient', () => {
 
     expect(byId.get('sa-1')).toEqual({
       toddleId: 'sa-1', title: 'Persuasive essay draft', className: 'English 7',
-      dueDate: '2026-12-10T20:00:00.000Z', status: 'overdue', kind: 'online_submission', kindFromToddle: true,
+      dueDate: '2026-12-10T20:00:00.000Z', status: 'overdue', kind: 'online_submission',
     });
-    expect(byId.get('sa-2')).toMatchObject({ kind: 'in_class', kindFromToddle: true });
+    expect(byId.get('sa-2')).toMatchObject({ kind: 'in_class' });
     expect(byId.get('sa-4')?.title).toBe('Reading log week 15');
   });
 

@@ -68,8 +68,7 @@ const migrations: Migration[] = [
           class_name TEXT NOT NULL,
           last_status TEXT NOT NULL CHECK (last_status IN ('pending', 'overdue', 'completed')),
           first_seen_overdue_at TEXT,
-          dismissed_at TEXT,
-          last_seen_at TEXT NOT NULL
+          dismissed_at TEXT
         );
 
         -- Telegram messages the parent can reply to: digests and rule lists.

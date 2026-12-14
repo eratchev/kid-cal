@@ -14,9 +14,9 @@ vi.mock('../../src/toddle/client.js', () => ({
 
 import { saveAndCheckToken } from '../../src/toddle/token-cli.js';
 import { ToddleError } from '../../src/toddle/errors.js';
+import { makeToken } from './helpers.js';
 
-const part = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url');
-const TOKEN = `${part({})}.${part({ id: '1001', ut: 'parent', region: 'us-east-1', exp: Math.floor(Date.UTC(2099, 0, 1) / 1000) })}.sig`;
+const TOKEN = makeToken({ id: '1001', ut: 'parent', region: 'us-east-1', exp: Math.floor(Date.UTC(2099, 0, 1) / 1000) });
 
 describe('saveAndCheckToken', () => {
   let dir: string;

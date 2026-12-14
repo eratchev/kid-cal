@@ -4,15 +4,13 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { parseAuthorization, readSession, saveSession } from '../../src/toddle/session.js';
 import { ToddleError } from '../../src/toddle/errors.js';
+import { makeToken } from './helpers.js';
 
-function jwt(claims: Record<string, unknown>): string {
-  const part = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url');
-  return `${part({ alg: 'HS256', typ: 'JWT' })}.${part(claims)}.c2lnbmF0dXJl`;
-}
+
 
 const NOW = new Date('2026-12-17T00:00:00Z');
 const exp = Math.floor(new Date('2027-12-14T00:00:00Z').getTime() / 1000);
-const parentToken = jwt({ id: '1001', ut: 'parent', region: 'us-east-1', exp });
+const parentToken = makeToken({ id: '1001', ut: 'parent', region: 'us-east-1', exp });
 
 describe('parseAuthorization', () => {
   it('reads the user id, region and expiry from the token', () => {
@@ -32,16 +30,16 @@ describe('parseAuthorization', () => {
 
   it.each([
     ['not a token', 'hello'],
-    ['an expired token', jwt({ id: '1001', ut: 'parent', region: 'us-east-1', exp: 1 })],
-    ['a student token', jwt({ id: '1001', ut: 'student', region: 'us-east-1', exp })],
-    ['an odd region', jwt({ id: '1001', ut: 'parent', region: 'evil.example/x', exp })],
-    ['a token without an id', jwt({ ut: 'parent', region: 'us-east-1', exp })],
+    ['an expired token', makeToken({ id: '1001', ut: 'parent', region: 'us-east-1', exp: 1 })],
+    ['a student token', makeToken({ id: '1001', ut: 'student', region: 'us-east-1', exp })],
+    ['an odd region', makeToken({ id: '1001', ut: 'parent', region: 'evil.example/x', exp })],
+    ['a token without an id', makeToken({ ut: 'parent', region: 'us-east-1', exp })],
   ])('rejects %s', (_name, value) => {
     expect(() => parseAuthorization(value, NOW)).toThrow(ToddleError);
   });
 
   it('never puts the token into the error', () => {
-    const expired = jwt({ id: '1001', ut: 'parent', region: 'us-east-1', exp: 1 });
+    const expired = makeToken({ id: '1001', ut: 'parent', region: 'us-east-1', exp: 1 });
     try {
       parseAuthorization(expired, NOW);
     } catch (error) {

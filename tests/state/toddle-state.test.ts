@@ -20,7 +20,6 @@ function assignment(overrides: Partial<ToddleAssignment> = {}): ToddleAssignment
     dueDate: '2026-12-10',
     status: 'overdue',
     kind: 'online_submission',
-    kindFromToddle: true,
     ...overrides,
   };
 }

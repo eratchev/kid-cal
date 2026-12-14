@@ -146,9 +146,8 @@ export interface ToddleAssignment {
   /** ISO 8601 date or date-time, or null when Toddle gives none. */
   dueDate: string | null;
   status: ToddleStatus;
+  /** From Toddle's own data; "unclear" when Toddle did not say. Kind rules never match "unclear". */
   kind: ToddleKind;
-  /** True when `kind` came from a Toddle field; false when it is a fallback ("unclear"). */
-  kindFromToddle: boolean;
 }
 
 /** What kid-cal remembers about an assignment between digests. */

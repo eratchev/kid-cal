@@ -274,7 +274,6 @@ function toAssignment(edge: TaskEdge, completionStatus: 'TODO' | 'COMPLETED'): T
     dueDate: assignment?.deadline ?? null,
     status,
     kind,
-    kindFromToddle: kind !== 'unclear',
   };
 }
 

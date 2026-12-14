@@ -120,6 +120,11 @@ function validRule(intent: Intent): { type: ToddleRuleType; value: string } | nu
   }
 }
 
+/** True when the reply names at least one number and every one is in the replied-to message. */
+function allKnown(numbers: number[], message: ToddleMessage): boolean {
+  return numbers.length > 0 && numbers.every((n) => message.numbers.has(n));
+}
+
 export interface ToddleReplyOutcome {
   dismissed: boolean;
   /** Description of a rule that was added, for the feedback log. */
@@ -146,8 +151,8 @@ export async function handleToddleReply(
 
   switch (intent.action) {
     case 'dismiss': {
-      const unknown = intent.numbers.filter((n) => !message.numbers.has(n));
-      if (message.type !== 'digest' || intent.numbers.length === 0 || unknown.length > 0) {
+      if (message.type !== 'digest' || !allKnown(intent.numbers, message)) {
+        const unknown = intent.numbers.filter((n) => !message.numbers.has(n));
         const which = unknown.length > 0 ? ` I don't have ${unknown.join(', ')} in that digest.` : '';
         await sendNotification(`Nothing was dismissed.${which} Reply with the item number, e.g. "3 is done".`);
         return unchanged;
@@ -190,12 +195,11 @@ export async function handleToddleReply(
         await sendNotification('To remove a rule, reply "rules" to a digest, then reply to that rules list with the rule number.');
         return unchanged;
       }
-      const known = intent.numbers.filter((n) => message.numbers.has(n));
-      if (intent.numbers.length === 0 || known.length !== intent.numbers.length) {
+      if (!allKnown(intent.numbers, message)) {
         await sendNotification('Nothing was removed — reply with a rule number from this list.');
         return unchanged;
       }
-      const removed = known.filter((n) => stateManager.removeToddleRule(Number(message.numbers.get(n))));
+      const removed = intent.numbers.filter((n) => stateManager.removeToddleRule(Number(message.numbers.get(n))));
       await sendNotification(
         removed.length > 0 ? `Removed rule ${removed.join(', ')}.` : 'Those rules were already removed.',
       );

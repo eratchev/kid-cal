@@ -454,8 +454,8 @@ export async function runCycle(context: CycleContext): Promise<string[]> {
     problems.push('Reminder check failed');
   }
 
-  // Toddle digest last: a sign-in can wait minutes for the code email, and nothing above
-  // should wait on it. It still runs after the replies above, so dismissals already apply.
+  // Toddle digest last: a slow Toddle can hold this step for up to its time limit, and nothing
+  // above should wait on it. It still runs after the replies above, so dismissals already apply.
   if (context.toddleReader) {
     try {
       const toddleProblem = await runToddleDigest(stateManager, context.toddleReader);

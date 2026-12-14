@@ -42,9 +42,9 @@ describe('handleToddleReply', () => {
   let state: StateManager;
 
   const items: ToddleAssignment[] = [
-    { toddleId: 'e1', title: 'Persuasive essay', className: 'English', dueDate: '2026-12-10', status: 'overdue', kind: 'online_submission', kindFromToddle: true },
-    { toddleId: 'e2', title: 'Book essay', className: 'English', dueDate: '2026-12-11', status: 'overdue', kind: 'online_submission', kindFromToddle: true },
-    { toddleId: 'm1', title: 'Worksheet', className: 'Math', dueDate: '2026-12-12', status: 'overdue', kind: 'in_class', kindFromToddle: true },
+    { toddleId: 'e1', title: 'Persuasive essay', className: 'English', dueDate: '2026-12-10', status: 'overdue', kind: 'online_submission' },
+    { toddleId: 'e2', title: 'Book essay', className: 'English', dueDate: '2026-12-11', status: 'overdue', kind: 'online_submission' },
+    { toddleId: 'm1', title: 'Worksheet', className: 'Math', dueDate: '2026-12-12', status: 'overdue', kind: 'in_class' },
   ];
 
   function digest() {

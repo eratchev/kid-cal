@@ -15,6 +15,7 @@ vi.mock('../../src/logger.js', () => ({
 }));
 const mockSendNotification = vi.fn();
 vi.mock('../../src/reminders/telegram.js', () => ({
+  TELEGRAM_MAX_LENGTH: 4096,
   sendNotification: (...args: unknown[]) => mockSendNotification(...args),
 }));
 
@@ -31,7 +32,7 @@ const SLOT = '2026-12-17T00:00:00.000Z';
 
 const overdue: ToddleAssignment = {
   toddleId: 'a1', title: 'Essay draft', className: 'English', dueDate: '2026-12-14',
-  status: 'overdue', kind: 'online_submission', kindFromToddle: true,
+  status: 'overdue', kind: 'online_submission',
 };
 
 const FAR_EXPIRY = new Date('2027-12-14T00:00:00Z');
@@ -140,7 +141,7 @@ describe('runToddleDigest', () => {
     await runToddleDigest(state, reader(async () => [overdue], new Date('2026-12-24T12:00:00Z')), NOW);
 
     expect(mockSendNotification).toHaveBeenCalledTimes(2);
-    expect(mockSendNotification.mock.calls[1][0]).toMatch(/expires on Thu 24 Dec[\s\S]*toddle:token/);
+    expect(mockSendNotification.mock.calls[1][0]).toMatch(/expires on Thu, Dec 24[\s\S]*toddle:token/);
   });
 
   it('says nothing about the sign-in while it has months left', async () => {

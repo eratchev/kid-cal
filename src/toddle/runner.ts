@@ -22,13 +22,13 @@ export interface ToddleReader {
 }
 
 /** Start warning this long before the saved sign-in expires, so it never lapses silently. */
-export const SESSION_EXPIRY_WARNING_MS = 14 * 24 * 60 * 60 * 1000;
+const SESSION_EXPIRY_WARNING_MS = 14 * 24 * 60 * 60 * 1000;
 
 /**
  * Upper bound on one digest run: a few paged GraphQL reads. Keeps a stuck Toddle from holding
  * up the next poll cycle.
  */
-export const TODDLE_STEP_TIMEOUT_MS = 4 * 60 * 1000;
+const TODDLE_STEP_TIMEOUT_MS = 4 * 60 * 1000;
 
 type FailureReason = ToddleErrorCode | 'empty_read' | 'send_failed' | 'unknown';
 
@@ -88,28 +88,28 @@ export async function runToddleDigest(
       timezone: config.TIMEZONE,
     });
 
-    if (digest.ok) {
-      let messageId: string | null;
-      try {
-        messageId = await sendNotification(digest.text);
-      } catch {
-        // The message may or may not have reached the parent. Either way this slot is done:
-        // a second, differently numbered digest would be worse than a missing one.
-        stateManager.markToddleSlotHandled(slot);
-        return await fail('send_failed');
+    if (!digest.ok) {
+      reason = digest.reason;
+    } else {
+      // `undefined` marks a failed send. The message may or may not have reached the parent;
+      // either way this slot is done: a second, differently numbered digest would be worse
+      // than a missing one.
+      const messageId = await sendNotification(digest.text).catch(() => undefined);
+      if (messageId === undefined) {
+        reason = 'send_failed';
+      } else {
+        stateManager.recordToddleDigest({
+          telegramMessageId: messageId,
+          assignments,
+          numbers: digest.numbers,
+          slot,
+          now: now.toISOString(),
+        });
+        logger.info({ slot, flagged: digest.numbers.length }, 'Toddle digest sent');
+        await warnIfSessionExpiring(sessionExpiresAt, now, config.TIMEZONE);
+        return null;
       }
-      stateManager.recordToddleDigest({
-        telegramMessageId: messageId,
-        assignments,
-        numbers: digest.numbers,
-        slot,
-        now: now.toISOString(),
-      });
-      logger.info({ slot, flagged: digest.numbers.length }, 'Toddle digest sent');
-      await warnIfSessionExpiring(sessionExpiresAt, now, config.TIMEZONE);
-      return null;
     }
-    reason = digest.reason;
   } catch (error) {
     reason = error instanceof ToddleError ? error.code : 'unknown';
     // Only the code and name are logged: anything else may carry tokens or the child's data.
@@ -117,18 +117,14 @@ export async function runToddleDigest(
   }
 
   stateManager.markToddleSlotHandled(slot);
-  return fail(reason);
-
-  async function fail(why: FailureReason): Promise<string> {
-    try {
-      await sendNotification(
-        `⚠️ kid-cal: No Toddle digest this time — ${FAILURE_TEXT[why]}. I'll try again at the next scheduled digest.`,
-      );
-    } catch (alertError) {
-      logger.error({ error: alertError }, 'Failed to send Toddle failure alert');
-    }
-    return `Toddle digest failed (${why})`;
+  try {
+    await sendNotification(
+      `⚠️ kid-cal: No Toddle digest this time — ${FAILURE_TEXT[reason]}. I'll try again at the next scheduled digest.`,
+    );
+  } catch (alertError) {
+    logger.error({ error: alertError }, 'Failed to send Toddle failure alert');
   }
+  return `Toddle digest failed (${reason})`;
 }
 
 /** A heads-up after the digest when the saved sign-in is about to expire. Never throws. */
@@ -136,7 +132,7 @@ async function warnIfSessionExpiring(expiresAt: Date, now: Date, timezone: strin
   if (expiresAt.getTime() - now.getTime() > SESSION_EXPIRY_WARNING_MS) return;
   try {
     await sendNotification(
-      `⚠️ kid-cal: the Toddle sign-in expires on ${formatInTimeZone(expiresAt, timezone, 'EEE d MMM')}. `
+      `⚠️ kid-cal: the Toddle sign-in expires on ${formatInTimeZone(expiresAt, timezone, 'EEE, MMM d')}. `
       + 'Sign in at web.toddleapp.com and run `npm run toddle:token` before then to keep the digest going.',
     );
   } catch (error) {
