@@ -524,6 +524,17 @@ export class StateManager {
     return { type: message.type, numbers: new Map(rows.map((r) => [r.number, r.ref])) };
   }
 
+  /** Title and class of the given assignments, for confirming what a reply changed. */
+  getToddleItemSummaries(toddleIds: string[]): Map<string, { title: string; className: string }> {
+    const get = this.db.prepare('SELECT title, class_name FROM toddle_items WHERE toddle_id = ?');
+    const summaries = new Map<string, { title: string; className: string }>();
+    for (const id of toddleIds) {
+      const row = get.get(id) as { title: string; class_name: string } | undefined;
+      if (row) summaries.set(id, { title: row.title, className: row.class_name });
+    }
+    return summaries;
+  }
+
   /** Stop flagging these assignments. Rows are kept so later digests can list them as hidden. */
   dismissToddleItems(toddleIds: string[]): void {
     const dismiss = this.db.prepare(

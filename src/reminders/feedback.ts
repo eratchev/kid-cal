@@ -3,6 +3,7 @@ import { withRetry } from '../retry.js';
 import { StateManager } from '../state/manager.js';
 import { deleteCalendarEvent } from '../calendar/service.js';
 import { classifyFeedback } from '../extraction/feedback.js';
+import { handleToddleReply } from '../toddle/feedback.js';
 import { fetchReplies, sendNotification } from './telegram.js';
 
 /** app_state key holding the first Telegram update id not yet handled. */
@@ -10,13 +11,15 @@ const OFFSET_KEY = 'telegram_update_offset';
 
 const HINT =
   'Reply directly to one of my reminders to tell me about it — "not for us", "wrong grade", ' +
-  '"already done", "duplicate". I act on the reminder you reply to.';
+  '"already done", "duplicate". I act on the reminder you reply to. ' +
+  'For a Toddle digest, reply to it with an item number ("3 is done") or a rule ("ignore in-class work").';
 
 /**
  * Read replies from Telegram and act on them.
  *
- * Each reply is anchored to the reminder it answers: the Telegram message id recorded when
- * the reminder was sent resolves back to exactly one event or action item. Claude reads the
+ * Each reply is anchored to the message it answers: the Telegram message id recorded when
+ * the reminder was sent resolves back to exactly one event or action item. Replies to a Toddle
+ * digest or rules list resolve the same way and go to the Toddle handler instead. Claude reads the
  * reply and decides whether to drop the item, and whether the parent has stated something
  * durable worth applying to future emails.
  *
@@ -46,6 +49,21 @@ export async function processFeedback(stateManager: StateManager): Promise<numbe
 
       if (!reply.replyToMessageId) {
         await sendNotification(HINT);
+        continue;
+      }
+
+      // A Toddle digest or rules list: numbered items, its own rules, never extraction rules.
+      const toddleMessage = stateManager.findToddleMessage(reply.replyToMessageId);
+      if (toddleMessage) {
+        const outcome = await handleToddleReply(stateManager, reply.text, toddleMessage);
+        stateManager.saveFeedback({
+          updateId: reply.updateId,
+          target: null,
+          text: reply.text,
+          dismissed: outcome.dismissed,
+          rule: outcome.rule,
+        });
+        handled++;
         continue;
       }
 

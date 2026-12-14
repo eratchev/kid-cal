@@ -24,6 +24,11 @@ vi.mock('../../src/extraction/feedback.js', () => ({
   classifyFeedback: (...args: unknown[]) => mockClassifyFeedback(...args),
 }));
 
+const mockHandleToddleReply = vi.fn();
+vi.mock('../../src/toddle/feedback.js', () => ({
+  handleToddleReply: (...args: unknown[]) => mockHandleToddleReply(...args),
+}));
+
 import { processFeedback } from '../../src/reminders/feedback.js';
 import type { StateManager } from '../../src/state/manager.js';
 import type { FeedbackTarget } from '../../src/types.js';
@@ -41,6 +46,7 @@ function makeStateManager(overrides: Record<string, unknown> = {}): StateManager
     getAppState: vi.fn().mockReturnValue(null),
     setAppState: vi.fn(),
     findFeedbackTarget: vi.fn().mockReturnValue(eventTarget),
+    findToddleMessage: vi.fn().mockReturnValue(null),
     dismiss: vi.fn(),
     saveFeedback: vi.fn(),
     saveExtractionRule: vi.fn(),
@@ -240,5 +246,47 @@ describe('processFeedback', () => {
     expect(handled).toBe(1);
     expect(sm.setAppState).toHaveBeenNthCalledWith(1, 'telegram_update_offset', '11');
     expect(sm.setAppState).toHaveBeenNthCalledWith(2, 'telegram_update_offset', '12');
+  });
+
+  describe('replies to a Toddle digest', () => {
+    const digest = { type: 'digest' as const, numbers: new Map([[1, 'a1']]) };
+
+    it('go to the Toddle handler, not the reminder path, and are logged', async () => {
+      mockFetchReplies.mockResolvedValue([{ ...reply, text: '1 is done', replyToMessageId: '500' }]);
+      mockHandleToddleReply.mockResolvedValue({ dismissed: true, rule: null });
+      const sm = makeStateManager({ findToddleMessage: vi.fn().mockReturnValue(digest) });
+
+      const handled = await processFeedback(sm);
+
+      expect(handled).toBe(1);
+      expect(mockHandleToddleReply).toHaveBeenCalledWith(sm, '1 is done', digest);
+      expect(sm.findFeedbackTarget).not.toHaveBeenCalled();
+      expect(mockClassifyFeedback).not.toHaveBeenCalled();
+      expect(sm.saveExtractionRule).not.toHaveBeenCalled();
+      expect(sm.saveFeedback).toHaveBeenCalledWith({
+        updateId: 10, target: null, text: '1 is done', dismissed: true, rule: null,
+      });
+      expect(sm.setAppState).toHaveBeenCalledWith('telegram_update_offset', '11');
+    });
+
+    it('leave ordinary reminder replies on the existing path', async () => {
+      mockFetchReplies.mockResolvedValue([reply]);
+      mockClassifyFeedback.mockResolvedValue({ dismiss: false, rule: null, reply: 'Noted.' });
+
+      await processFeedback(makeStateManager());
+
+      expect(mockHandleToddleReply).not.toHaveBeenCalled();
+      expect(mockClassifyFeedback).toHaveBeenCalled();
+    });
+
+    it('still advance the offset when the Toddle handler throws', async () => {
+      mockFetchReplies.mockResolvedValue([{ ...reply, replyToMessageId: '500' }]);
+      mockHandleToddleReply.mockRejectedValue(new Error('boom'));
+      const sm = makeStateManager({ findToddleMessage: vi.fn().mockReturnValue(digest) });
+
+      await processFeedback(sm);
+
+      expect(sm.setAppState).toHaveBeenCalledWith('telegram_update_offset', '11');
+    });
   });
 });
