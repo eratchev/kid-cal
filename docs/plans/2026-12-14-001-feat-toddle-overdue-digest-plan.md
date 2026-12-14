@@ -1,7 +1,7 @@
 ---
 title: "feat: Toddle overdue digest"
 type: feat
-status: active
+status: completed
 date: 2026-12-14
 origin: docs/brainstorms/2026-12-14-toddle-overdue-digest-requirements.md
 ---
