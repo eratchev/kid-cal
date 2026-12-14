@@ -12,3 +12,8 @@ coverage/
 *.heartbeat
 *.heartbeat.tmp
 .kid-cal-watchdog.state
+
+# Toddle reader: saved session and raw discovery captures must never be committed
+*.toddle-session
+toddle-capture/
+*.har
