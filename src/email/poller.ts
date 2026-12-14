@@ -102,48 +102,6 @@ export class EmailPoller {
     return emails;
   }
 
-  /**
-   * Messages from `sender` that reached the mailbox at or after `since`, by the server's
-   * arrival time (INTERNALDATE) rather than the sender-controlled Date header. Flags are
-   * left untouched, like every other read here.
-   */
-  async fetchFromSince(sender: string, since: Date): Promise<RawEmail[]> {
-    if (!this.client) throw new Error('IMAP client not connected');
-
-    const emails: RawEmail[] = [];
-    const lock = await this.client.getMailboxLock('INBOX');
-    try {
-      // IMAP SINCE matches whole days only, so the exact cut-off is applied below.
-      const messages = this.client.fetch({ from: sender, since }, {
-        uid: true,
-        envelope: true,
-        internalDate: true,
-        source: true,
-      });
-
-      for await (const msg of messages) {
-        const arrived = parseEnvelopeDate(msg.internalDate);
-        if (!msg.envelope || !msg.source || !arrived || arrived < since) continue;
-        emails.push({
-          uid: msg.uid,
-          messageId: msg.envelope.messageId || `${this.config.IMAP_USER}:${msg.uid}:${arrived.toISOString()}`,
-          envelope: {
-            from: msg.envelope.from?.map((f: { name?: string; address?: string }) => ({
-              name: f.name,
-              address: f.address,
-            })) ?? [],
-            subject: msg.envelope.subject ?? '(no subject)',
-            date: arrived,
-          },
-          source: msg.source,
-        });
-      }
-    } finally {
-      lock.release();
-    }
-    return emails;
-  }
-
   async disconnect(): Promise<void> {
     const client = this.client;
     if (!client) return;

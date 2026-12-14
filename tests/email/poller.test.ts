@@ -181,41 +181,4 @@ describe('EmailPoller', () => {
       expect(poller.isConnected()).toBe(true);
     });
   });
-
-  describe('fetchFromSince', () => {
-    const since = new Date('2026-12-17T00:00:00Z');
-
-    function message(uid: number, internalDate: Date | undefined) {
-      return {
-        uid,
-        internalDate,
-        envelope: { from: [{ address: 'noreply@toddle.test' }], subject: 'Your code', date: new Date('2020-01-01'), messageId: `m${uid}` },
-        source: Buffer.from('x'),
-      };
-    }
-
-    it('throws when not connected', async () => {
-      await expect(poller.fetchFromSince('noreply@toddle.test', since)).rejects.toThrow('IMAP client not connected');
-    });
-
-    it('asks the server for the sender and day, then keeps only mail that arrived after the cut-off', async () => {
-      await poller.connect();
-      mockFetch.mockReturnValue((async function* () {
-        yield message(1, new Date('2026-12-16T23:59:59Z'));
-        yield message(2, new Date('2026-12-17T00:00:30Z'));
-        yield message(3, undefined);
-      })());
-
-      const emails = await poller.fetchFromSince('noreply@toddle.test', since);
-
-      expect(mockFetch).toHaveBeenCalledWith(
-        { from: 'noreply@toddle.test', since },
-        expect.objectContaining({ internalDate: true, source: true }),
-      );
-      expect(emails.map((e) => e.uid)).toEqual([2]);
-      // Arrival time, not the sender's Date header.
-      expect(emails[0].envelope.date).toEqual(new Date('2026-12-17T00:00:30Z'));
-      expect(mockRelease).toHaveBeenCalled();
-    });
-  });
 });
