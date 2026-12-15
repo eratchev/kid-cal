@@ -3,8 +3,8 @@ import { formatInTimeZone, fromZonedTime } from 'date-fns-tz';
 import { TELEGRAM_MAX_LENGTH } from '../reminders/telegram.js';
 import type { ToddleAssignment, ToddleItemHistory, ToddleKind, ToddleRule } from '../types.js';
 
-/** "Coming up" counts pending work due within this many days. */
-const DUE_SOON_DAYS = 3;
+/** "Coming up" lists pending work due within this many days — past the next twice-weekly digest. */
+const UPCOMING_DAYS = 7;
 
 const KIND_LABELS: Record<ToddleKind, string> = {
   online_submission: 'online',
@@ -53,6 +53,11 @@ function hidingRule(item: ToddleAssignment, rules: ToddleRule[], days: number): 
   });
 }
 
+/** Days from `today` until an item is due; negative once its due day has passed. */
+function daysUntilDue(item: ToddleAssignment, today: string, timezone: string): number {
+  return -daysOverdue(item, today, timezone);
+}
+
 /** Items in class order (alphabetical), then by due date and title within a class. */
 function byClass(items: ToddleAssignment[]): ToddleAssignment[] {
   return [...items].sort((a, b) =>
@@ -68,7 +73,7 @@ function byClass(items: ToddleAssignment[]): ToddleAssignment[] {
  * often means Toddle changed or the session loaded a blank page than that a child has no work,
  * and a false "nothing overdue" is the one outcome this digest must never produce.
  */
-/** Room kept for the "…and N more not shown" line when the overdue list is cut short. */
+/** Room kept for each "…and N more" line when a list is cut short. */
 const MORE_LINE_RESERVE = 80;
 
 export function buildDigest({ assignments, history, rules, now, timezone }: DigestInput): DigestResult {
@@ -92,21 +97,26 @@ export function buildDigest({ assignments, history, rules, now, timezone }: Dige
     }
   }
 
-  const dueSoon = assignments.filter((a) => {
-    if (a.status !== 'pending' || !a.dueDate) return false;
-    const ahead = differenceInCalendarDays(parseISO(localDay(a.dueDate, timezone)), parseISO(today));
-    return ahead >= 0 && ahead <= DUE_SOON_DAYS;
-  }).length;
-  const counts = [`Coming up: ${dueSoon} due in the next ${DUE_SOON_DAYS} days.`];
+  const upcoming = assignments
+    .filter((a) => {
+      if (a.status !== 'pending' || !a.dueDate) return false;
+      const ahead = daysUntilDue(a, today, timezone);
+      return ahead >= 0 && ahead <= UPCOMING_DAYS;
+    })
+    .sort((a, b) =>
+      localDay(a.dueDate!, timezone).localeCompare(localDay(b.dueDate!, timezone))
+      || a.className.localeCompare(b.className)
+      || a.title.localeCompare(b.title));
+
   // With no history (the first digest) there is nothing to compare against.
+  let countsLine = '';
   if (history.size > 0) {
     const completedSince = assignments.filter((a) => {
       const before = history.get(a.toddleId)?.lastStatus;
       return a.status === 'completed' && before !== undefined && before !== 'completed';
     }).length;
-    counts.push(`Completed since last digest: ${completedSince}.`);
+    countsLine = `\n\nCompleted since last digest: ${completedSince}.`;
   }
-  const countsLine = `\n\n${counts.join(' ')}`;
 
   const flagged = fresh.length + still.length;
   const footer = flagged > 0
@@ -114,8 +124,10 @@ export function buildDigest({ assignments, history, rules, now, timezone }: Dige
     : '';
 
   // Items are listed until the message would outgrow Telegram's limit; the rest are counted, not
-  // numbered, so the digest still sends and every number in it can be replied to.
-  const budget = TELEGRAM_MAX_LENGTH - countsLine.length - footer.length - MORE_LINE_RESERVE;
+  // numbered, so the digest still sends and every number in it can be replied to. Overdue items
+  // come first; upcoming ones get what is left, and each list keeps room for its "…and N more".
+  const listLimit = TELEGRAM_MAX_LENGTH - countsLine.length - footer.length - MORE_LINE_RESERVE;
+  const budget = listLimit - MORE_LINE_RESERVE;
   const numbers: { number: number; toddleId: string }[] = [];
   let body = flagged > 0 ? `📚 Toddle — ${flagged} overdue` : '✅ Toddle — Nothing overdue.';
   let full = false;
@@ -147,10 +159,33 @@ export function buildDigest({ assignments, history, rules, now, timezone }: Dige
   section('Still overdue:', still);
   const unlisted = flagged - numbers.length;
   if (unlisted > 0) body += `\n…and ${unlisted} more not shown — reply with a rule to narrow the list.`;
+  body += upcomingSection(upcoming, timezone, listLimit - body.length);
   body += countsLine;
 
   const text = `${body}${hiddenSection(hidden, TELEGRAM_MAX_LENGTH - body.length - footer.length)}${footer}`;
   return { ok: true, text, numbers };
+}
+
+/**
+ * "Coming up" — pending items grouped under their due day, fitted into `room` characters plus
+ * MORE_LINE_RESERVE for the closing "…and N more coming up." Unnumbered: there is nothing to dismiss.
+ */
+function upcomingSection(items: ToddleAssignment[], timezone: string, room: number): string {
+  if (items.length === 0) return `\n\nComing up: nothing due in the next ${UPCOMING_DAYS} days.`;
+  let text = `\n\nComing up (next ${UPCOMING_DAYS} days):`;
+  let currentDay: string | null = null;
+  let shown = 0;
+  for (const item of items) {
+    const day = localDay(item.dueDate!, timezone);
+    const dayLine = day !== currentDay ? `\n${showDay(day, timezone)}` : '';
+    const line = `${dayLine}\n • ${item.className} — ${item.title} · ${KIND_LABELS[item.kind]}`;
+    if (text.length + line.length > room) break;
+    text += line;
+    currentDay = day;
+    shown++;
+  }
+  const rest = items.length - shown;
+  return rest > 0 ? `${text}\n…and ${rest} more coming up.` : text;
 }
 
 /** "Hidden (N): a, b, …" fitted into `budget` characters, ending "and N more" when cut short. */

@@ -122,7 +122,34 @@ describe('buildDigest', () => {
       item({ toddleId: 'c1', status: 'completed' }),
     ]));
     expect(text).toContain('Nothing overdue');
-    expect(text).toContain('1 due in the next 3 days');
+    expect(text).toContain('Coming up (next 7 days)');
+  });
+
+  it('lists each pending item due in the next 7 days by date, unnumbered, leaving out later and undated ones', () => {
+    const result = build([
+      item({ toddleId: 'o1', title: 'Late essay' }),
+      item({ toddleId: 'p1', title: 'Fractions sheet', className: 'Math', status: 'pending', dueDate: '2026-12-18' }),
+      item({ toddleId: 'p2', title: 'Poem', className: 'English', status: 'pending', dueDate: '2026-12-18', kind: 'in_class' }),
+      item({ toddleId: 'p3', title: 'Lab notes', className: 'Science', status: 'pending', dueDate: '2026-12-16T22:00:00.000Z' }),
+      item({ toddleId: 'p4', title: 'Last day in window', className: 'Art', status: 'pending', dueDate: '2026-12-23' }),
+      item({ toddleId: 'far', title: 'Project next month', status: 'pending', dueDate: '2027-01-20' }),
+      item({ toddleId: 'nodate', title: 'Whenever reading', status: 'pending', dueDate: null }),
+    ]);
+
+    const text = okText(result);
+    expect(result.ok && result.numbers.map((n) => n.toddleId)).toEqual(['o1']);
+    const upcoming = text.slice(text.indexOf('Coming up (next 7 days):'));
+    // 22:00Z on Dec 16 is 5pm Wednesday in New York: today, so it is still coming up.
+    expect(upcoming).toMatch(
+      /Wed, Dec 16\n • Science — Lab notes · online\nFri, Dec 18\n • English — Poem · handed in offline\n • Math — Fractions sheet · online\nWed, Dec 23\n • Art — Last day in window/,
+    );
+    expect(text).not.toContain('Project next month');
+    expect(text).not.toContain('Whenever reading');
+  });
+
+  it('says so when nothing is due in the next 7 days', () => {
+    const text = okText(build([item()]));
+    expect(text).toContain('Coming up: nothing due in the next 7 days.');
   });
 
   it('counts items completed since the last digest, but not on the first digest', () => {
@@ -164,5 +191,24 @@ describe('buildDigest', () => {
     expect(result.text).not.toContain(`${shown + 1}. `);
     expect(result.text).toContain(`…and ${120 - shown} more not shown`);
     expect(result.text).toContain('Reply with a number');
+  });
+
+  it('keeps long overdue and upcoming lists within Telegram limits, counting what it leaves out', () => {
+    const long = 'with a fairly long title so the message fills up quickly';
+    const overdue = Array.from({ length: 120 }, (_, i) => item({ toddleId: `o${i}`, title: `Overdue ${i} ${long}` }));
+    const upcoming = Array.from({ length: 120 }, (_, i) => item({
+      toddleId: `p${i}`, title: `Upcoming ${i} ${long}`, status: 'pending', dueDate: '2026-12-18',
+    }));
+
+    const both = okText(build([...overdue, ...upcoming]));
+    expect(both.length).toBeLessThanOrEqual(TELEGRAM_MAX_LENGTH);
+    expect(both).toMatch(/…and \d+ more not shown/);
+    expect(both).toMatch(/…and \d+ more coming up\./);
+
+    const onlyUpcoming = okText(build([item(), ...upcoming]));
+    expect(onlyUpcoming.length).toBeLessThanOrEqual(TELEGRAM_MAX_LENGTH);
+    expect(onlyUpcoming).toContain('Upcoming 0 ');
+    expect(onlyUpcoming).toMatch(/…and \d+ more coming up\./);
+    expect(onlyUpcoming).toContain('Reply with a number');
   });
 });
