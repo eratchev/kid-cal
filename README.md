@@ -137,7 +137,7 @@ Optional (`TODDLE_ENABLED=true`). Twice a week — Wednesday and Sunday at 19:00
 reads the child's assignments from Toddle and sends one Telegram digest of everything overdue:
 newly overdue items first, then those still overdue since an earlier digest, grouped by class
 and numbered. A list too long for one Telegram message ends with how many more were left out.
-Below that, a "Coming up" list shows every pending assignment due in the next seven days,
+Below that, a "Coming up" list shows every pending assignment due in the next five days,
 grouped by due day with its class and kind (not numbered — there is nothing to dismiss), then
 how many were completed since the last digest.
 

@@ -3,8 +3,8 @@ import { formatInTimeZone, fromZonedTime } from 'date-fns-tz';
 import { TELEGRAM_MAX_LENGTH } from '../reminders/telegram.js';
 import type { ToddleAssignment, ToddleItemHistory, ToddleKind, ToddleRule } from '../types.js';
 
-/** "Coming up" lists pending work due within this many days — past the next twice-weekly digest. */
-const UPCOMING_DAYS = 7;
+/** "Coming up" lists pending work due within this many days. */
+const UPCOMING_DAYS = 5;
 
 const KIND_LABELS: Record<ToddleKind, string> = {
   online_submission: 'online',
