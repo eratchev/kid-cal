@@ -80,9 +80,17 @@ const configSchema = z.object({
   TODDLE_SESSION_PATH: z.string().default('./kid-cal.toddle-session'),
   TODDLE_DIGEST_DAYS: weekdayList.prefault('wed,sun'),
   TODDLE_DIGEST_HOUR: z.coerce.number().int().min(0).max(23).default(19),
+  // Optional short morning brief on the digest days: newly overdue items and what is due today
+  TODDLE_MORNING_HOUR: z.preprocess(
+    (v) => (v === '' ? undefined : v),
+    z.coerce.number().int().min(0).max(23).optional(),
+  ),
 
   // Logging
   LOG_LEVEL: z.enum(['trace', 'debug', 'info', 'warn', 'error', 'fatal']).default('info'),
+}).refine((c) => c.TODDLE_MORNING_HOUR !== c.TODDLE_DIGEST_HOUR, {
+  message: 'TODDLE_MORNING_HOUR must differ from TODDLE_DIGEST_HOUR',
+  path: ['TODDLE_MORNING_HOUR'],
 });
 
 export type Config = z.infer<typeof configSchema>;

@@ -2,21 +2,30 @@ import { formatInTimeZone, fromZonedTime } from 'date-fns-tz';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+/** A scheduled run: when it starts (ISO instant) and its local hour, which says what to send. */
+export interface Slot {
+  slot: string;
+  hour: number;
+}
+
 /**
- * The start of the most recent digest slot at or before `now`, as an ISO instant.
+ * The most recent slot at or before `now`.
  *
- * `days` are JavaScript day numbers (Sunday = 0) and `hour` is local to `timezone`, so a
- * daylight-saving change keeps the digest at the same wall-clock time.
+ * `days` are JavaScript day numbers (Sunday = 0) and every hour in `hours` is a slot on each of
+ * those days, local to `timezone`, so a daylight-saving change keeps the same wall-clock time.
  */
-export function latestSlot(now: Date, days: number[], hour: number, timezone: string): string {
+export function latestSlot(now: Date, days: number[], hours: number[], timezone: string): Slot {
+  const latestFirst = [...hours].sort((a, b) => b - a);
   // Look back over a full week plus today; at least one configured day falls in that span.
   for (let back = 0; back <= 7; back++) {
     const day = formatInTimeZone(new Date(now.getTime() - back * DAY_MS), timezone, 'yyyy-MM-dd');
     const weekday = new Date(`${day}T12:00:00Z`).getUTCDay();
     if (!days.includes(weekday)) continue;
 
-    const slot = fromZonedTime(`${day}T${String(hour).padStart(2, '0')}:00:00`, timezone);
-    if (slot.getTime() <= now.getTime()) return slot.toISOString();
+    for (const hour of latestFirst) {
+      const slot = fromZonedTime(`${day}T${String(hour).padStart(2, '0')}:00:00`, timezone);
+      if (slot.getTime() <= now.getTime()) return { slot: slot.toISOString(), hour };
+    }
   }
   throw new Error('No digest day configured');
 }
@@ -29,9 +38,9 @@ export function isDigestDue(
   now: Date,
   lastSlot: string | null,
   days: number[],
-  hour: number,
+  hours: number[],
   timezone: string,
-): string | null {
-  const slot = latestSlot(now, days, hour, timezone);
-  return lastSlot === null || slot > lastSlot ? slot : null;
+): Slot | null {
+  const latest = latestSlot(now, days, hours, timezone);
+  return lastSlot === null || latest.slot > lastSlot ? latest : null;
 }

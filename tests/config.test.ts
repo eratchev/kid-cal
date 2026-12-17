@@ -122,6 +122,7 @@ describe('getConfig', () => {
       expect(config.TODDLE_ENABLED).toBe(false);
       expect(config.TODDLE_DIGEST_DAYS).toEqual([3, 0]);
       expect(config.TODDLE_DIGEST_HOUR).toBe(19);
+      expect(config.TODDLE_MORNING_HOUR).toBeUndefined();
       expect(config.TODDLE_SESSION_PATH).toBe('./kid-cal.toddle-session');
     });
 
@@ -138,6 +139,21 @@ describe('getConfig', () => {
 
     it('rejects unknown digest day names', async () => {
       await expect(loadWith({ TODDLE_DIGEST_DAYS: 'mon,funday' }))
+        .rejects.toThrow('process.exit called');
+    });
+
+    it('reads an optional morning brief hour', async () => {
+      const config = await loadWith({ TODDLE_MORNING_HOUR: '7', TODDLE_DIGEST_HOUR: '15' });
+      expect(config.TODDLE_MORNING_HOUR).toBe(7);
+    });
+
+    it('treats a blank morning brief hour as off', async () => {
+      const config = await loadWith({ TODDLE_MORNING_HOUR: '' });
+      expect(config.TODDLE_MORNING_HOUR).toBeUndefined();
+    });
+
+    it('rejects a morning brief hour equal to the digest hour', async () => {
+      await expect(loadWith({ TODDLE_MORNING_HOUR: '15', TODDLE_DIGEST_HOUR: '15' }))
         .rejects.toThrow('process.exit called');
     });
   });

@@ -141,6 +141,11 @@ Below that, a "Coming up" list shows every pending assignment due in the next fi
 grouped by due day with its class and kind (not numbered — there is nothing to dismiss), then
 how many were completed since the last digest.
 
+Set `TODDLE_MORNING_HOUR` (e.g. `7`) for a short morning brief on the same days: only items newly
+overdue since the last digest (numbered, so replies work the same) and what is due today, with
+a count of the rest. It always sends, so a missing brief still means something is wrong. It
+counts as a digest: the next full digest's "New since last digest" means since the brief.
+
 Toddle has no parent API. kid-cal sends the same two GraphQL queries the parent's To-dos page in
 web.toddleapp.com does, with the parent's own sign-in. That sign-in has a bot check, so kid-cal
 cannot sign in by itself: sign in in a browser, copy the `authorization` header of any `graphql`
@@ -157,7 +162,7 @@ Reply to a digest to tune it:
 
 Claude only proposes the action; every number and value is checked against what was sent
 before anything changes, and anything unclear is asked about instead. Hidden items are still
-listed by title at the end of each digest, so nothing disappears silently.
+listed by title at the end of each full digest, so nothing disappears silently.
 
 Each scheduled digest gets one attempt. If the read fails — or returns no assignments at all,
 which is treated as a broken read, never as "nothing overdue" — the parent gets an alert, the
@@ -261,6 +266,7 @@ cp .env.example .env
 | `TODDLE_SESSION_PATH` | | Saved Toddle sign-in, written by `npm run toddle:token` (default: `./kid-cal.toddle-session`) |
 | `TODDLE_DIGEST_DAYS` | | Digest days, e.g. `wed,sun` (default) |
 | `TODDLE_DIGEST_HOUR` | | Local hour of the digest (default: `19`) |
+| `TODDLE_MORNING_HOUR` | | Local hour of a short morning brief on the digest days (default: off) |
 | `LOG_LEVEL` | | `trace/debug/info/warn/error/fatal` (default: `info`) |
 
 ### Commands

@@ -63,8 +63,9 @@ npm run logs:errors   # Errors only (level>=50), whole history
   `npm run toddle:token`, saved owner-only at `TODDLE_SESSION_PATH` (git-ignored); it lasts a year.
   Never log the token, Toddle error messages, or assignment data — `ToddleError` carries only a code.
   `ToddleClient` sends trimmed copies of the web app's `getMergedChildren` and `getStudentTasks`
-  queries. One attempt per scheduled slot (`toddle_last_slot` in `app_state`): failures alert and
-  wait for the next slot. A read with zero assignments is a failure, never "nothing overdue".
+  queries. Optional `TODDLE_MORNING_HOUR` adds a second daily slot that sends the short morning
+  brief (`buildDigest({ morning: true })`); it is recorded like a full digest. One attempt per
+  scheduled slot (`toddle_last_slot` in `app_state`): failures alert and wait for the next slot. A read with zero assignments is a failure, never "nothing overdue".
   Kind rules act only on kinds Toddle supplied (`isStudentSubmissionEnabled`). Digest/rules-list
   replies resolve via `toddle_messages`; relax rules live in `toddle_rules`, separate from
   `extraction_rules`. Synthetic fixtures in `tests/fixtures/toddle/` — never commit real captures

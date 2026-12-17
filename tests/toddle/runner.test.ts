@@ -1,15 +1,16 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import Database from 'better-sqlite3';
 
-vi.mock('../../src/config.js', () => ({
-  getConfig: () => ({
-    LOG_LEVEL: 'error',
-    TIMEZONE: 'America/New_York',
-    TODDLE_ENABLED: true,
-    TODDLE_DIGEST_DAYS: [3, 0],
-    TODDLE_DIGEST_HOUR: 19,
-  }),
-}));
+const DEFAULT_CONFIG = {
+  LOG_LEVEL: 'error',
+  TIMEZONE: 'America/New_York',
+  TODDLE_ENABLED: true,
+  TODDLE_DIGEST_DAYS: [3, 0],
+  TODDLE_DIGEST_HOUR: 19,
+  TODDLE_MORNING_HOUR: undefined as number | undefined,
+};
+const mockConfig = vi.hoisted(() => ({ current: {} as Record<string, unknown> }));
+vi.mock('../../src/config.js', () => ({ getConfig: () => mockConfig.current }));
 vi.mock('../../src/logger.js', () => ({
   getLogger: () => ({ info: () => {}, debug: () => {}, warn: () => {}, error: () => {} }),
 }));
@@ -52,6 +53,7 @@ describe('runToddleDigest', () => {
     initializeSchema(db);
     runMigrations(db);
     state = new StateManager(db);
+    mockConfig.current = { ...DEFAULT_CONFIG };
     mockSendNotification.mockReset().mockResolvedValue('500');
   });
 
@@ -173,5 +175,29 @@ describe('runToddleDigest', () => {
 
     expect(problem).toBe('Toddle digest failed (network)');
     expect(mockSendNotification).toHaveBeenCalledWith(expect.stringMatching(/No Toddle digest this time/));
+  });
+
+  it('sends the short morning brief in the morning slot, and records it so replies resolve', async () => {
+    // Thursday 10:00 New York: the Thursday 07:00 slot is the latest one.
+    mockConfig.current = { ...DEFAULT_CONFIG, TODDLE_DIGEST_DAYS: [3, 0, 4], TODDLE_MORNING_HOUR: 7 };
+
+    const problem = await runToddleDigest(state, reader(async () => [overdue]), NOW);
+
+    expect(problem).toBeNull();
+    const text = mockSendNotification.mock.calls[0][0] as string;
+    expect(text).toMatch(/^☀️ Toddle — 1 newly overdue/);
+    expect(text).not.toContain('Coming up');
+    expect(state.findToddleMessage('500')?.numbers.get(1)).toBe('a1');
+    expect(state.getToddleLastSlot()).toBe('2026-12-17T12:00:00.000Z');
+  });
+
+  it('sends the full digest in the digest slot when a morning hour is also set', async () => {
+    mockConfig.current = { ...DEFAULT_CONFIG, TODDLE_MORNING_HOUR: 7 };
+
+    await runToddleDigest(state, reader(async () => [overdue]), NOW);
+
+    const text = mockSendNotification.mock.calls[0][0] as string;
+    expect(text).toMatch(/^📚 Toddle — 1 overdue/);
+    expect(text).toContain('Coming up');
   });
 });
