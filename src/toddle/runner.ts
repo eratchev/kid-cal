@@ -71,10 +71,12 @@ export async function runToddleDigest(
   const config = getConfig();
   const logger = getLogger();
 
-  const slot = isDigestDue(
-    now, stateManager.getToddleLastSlot(), config.TODDLE_DIGEST_DAYS, config.TODDLE_DIGEST_HOUR, config.TIMEZONE,
-  );
-  if (!slot) return null;
+  const hours = config.TODDLE_MORNING_HOUR === undefined
+    ? [config.TODDLE_DIGEST_HOUR]
+    : [config.TODDLE_DIGEST_HOUR, config.TODDLE_MORNING_HOUR];
+  const due = isDigestDue(now, stateManager.getToddleLastSlot(), config.TODDLE_DIGEST_DAYS, hours, config.TIMEZONE);
+  if (!due) return null;
+  const { slot } = due;
 
   let reason: FailureReason;
   try {
@@ -86,6 +88,7 @@ export async function runToddleDigest(
       rules: stateManager.getToddleRules(),
       now,
       timezone: config.TIMEZONE,
+      morning: due.hour === config.TODDLE_MORNING_HOUR,
     });
 
     if (!digest.ok) {
@@ -113,7 +116,7 @@ export async function runToddleDigest(
           await alert("⚠️ kid-cal: The Toddle digest went out, but I couldn't save it, so replies to it won't be understood.");
           return 'Toddle digest sent but not saved';
         }
-        logger.info({ slot, flagged: digest.numbers.length }, 'Toddle digest sent');
+        logger.info({ slot, hour: due.hour, flagged: digest.numbers.length }, 'Toddle digest sent');
         await warnIfSessionExpiring(sessionExpiresAt, now, config.TIMEZONE);
         return null;
       }

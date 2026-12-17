@@ -22,6 +22,11 @@ interface DigestInput {
   rules: ToddleRule[];
   now: Date;
   timezone: string;
+  /**
+   * The short morning brief: only newly overdue items and what is due today. Still-overdue items
+   * are counted, not listed; the full digest lists them.
+   */
+  morning?: boolean;
 }
 
 /** The calendar day (yyyy-MM-dd) an ISO date or date-time falls on in `timezone`. */
@@ -76,7 +81,7 @@ function byClass(items: ToddleAssignment[]): ToddleAssignment[] {
 /** Room kept for each "…and N more" line when a list is cut short. */
 const MORE_LINE_RESERVE = 80;
 
-export function buildDigest({ assignments, history, rules, now, timezone }: DigestInput): DigestResult {
+export function buildDigest({ assignments, history, rules, now, timezone, morning = false }: DigestInput): DigestResult {
   if (assignments.length === 0) return { ok: false, reason: 'empty_read' };
 
   const today = formatInTimeZone(now, timezone, 'yyyy-MM-dd');
@@ -110,7 +115,9 @@ export function buildDigest({ assignments, history, rules, now, timezone }: Dige
 
   // With no history (the first digest) there is nothing to compare against.
   let countsLine = '';
-  if (history.size > 0) {
+  if (morning) {
+    if (still.length > 0) countsLine = `\n\nStill overdue: ${still.length} — listed in the full digest.`;
+  } else if (history.size > 0) {
     const completedSince = assignments.filter((a) => {
       const before = history.get(a.toddleId)?.lastStatus;
       return a.status === 'completed' && before !== undefined && before !== 'completed';
@@ -118,7 +125,7 @@ export function buildDigest({ assignments, history, rules, now, timezone }: Dige
     countsLine = `\n\nCompleted since last digest: ${completedSince}.`;
   }
 
-  const flagged = fresh.length + still.length;
+  const flagged = morning ? fresh.length : fresh.length + still.length;
   const footer = flagged > 0
     ? '\nReply with a number to dismiss ("3 was handed in on paper") or a rule ("ignore in-class work"). Reply "rules" to see rules.'
     : '';
@@ -129,7 +136,9 @@ export function buildDigest({ assignments, history, rules, now, timezone }: Dige
   const listLimit = TELEGRAM_MAX_LENGTH - countsLine.length - footer.length - MORE_LINE_RESERVE;
   const budget = listLimit - MORE_LINE_RESERVE;
   const numbers: { number: number; toddleId: string }[] = [];
-  let body = flagged > 0 ? `📚 Toddle — ${flagged} overdue` : '✅ Toddle — Nothing overdue.';
+  let body = morning
+    ? (flagged > 0 ? `☀️ Toddle — ${flagged} newly overdue` : '☀️ Toddle — Nothing newly overdue.')
+    : (flagged > 0 ? `📚 Toddle — ${flagged} overdue` : '✅ Toddle — Nothing overdue.');
   let full = false;
 
   const section = (heading: string, items: ToddleAssignment[]): void => {
@@ -155,10 +164,21 @@ export function buildDigest({ assignments, history, rules, now, timezone }: Dige
     if (chunk.includes('\n ')) body += chunk;
   };
 
-  section('New since last digest:', fresh);
-  section('Still overdue:', still);
+  if (morning) {
+    section('Newly overdue:', fresh);
+  } else {
+    section('New since last digest:', fresh);
+    section('Still overdue:', still);
+  }
   const unlisted = flagged - numbers.length;
   if (unlisted > 0) body += `\n…and ${unlisted} more not shown — reply with a rule to narrow the list.`;
+
+  if (morning) {
+    const dueToday = upcoming.filter((a) => daysUntilDue(a, today, timezone) === 0);
+    body += dueTodaySection(dueToday, listLimit - body.length);
+    return { ok: true, text: `${body}${countsLine}${footer}`, numbers };
+  }
+
   body += upcomingSection(upcoming, timezone, listLimit - body.length);
   body += countsLine;
 
@@ -186,6 +206,21 @@ function upcomingSection(items: ToddleAssignment[], timezone: string, room: numb
   }
   const rest = items.length - shown;
   return rest > 0 ? `${text}\n…and ${rest} more coming up.` : text;
+}
+
+/** The morning brief's "Due today" list, fitted into `room` characters plus MORE_LINE_RESERVE. Unnumbered. */
+function dueTodaySection(items: ToddleAssignment[], room: number): string {
+  if (items.length === 0) return '\n\nDue today: nothing.';
+  let text = '\n\nDue today:';
+  let shown = 0;
+  for (const item of items) {
+    const line = `\n • ${item.className} — ${item.title} · ${KIND_LABELS[item.kind]}`;
+    if (text.length + line.length > room) break;
+    text += line;
+    shown++;
+  }
+  const rest = items.length - shown;
+  return rest > 0 ? `${text}\n…and ${rest} more due today.` : text;
 }
 
 /** "Hidden (N): a, b, …" fitted into `budget` characters, ending "and N more" when cut short. */

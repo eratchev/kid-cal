@@ -29,9 +29,12 @@ function build(
   assignments: ToddleAssignment[],
   history: Map<string, ToddleItemHistory> = new Map(),
   rules: ToddleRule[] = [],
+  morning = false,
 ) {
-  return buildDigest({ assignments, history, rules, now: NOW, timezone: TZ });
+  return buildDigest({ assignments, history, rules, now: NOW, timezone: TZ, morning });
 }
+
+const SEEN_BEFORE: ToddleItemHistory = { lastStatus: 'overdue', firstSeenOverdueAt: '2026-12-13T23:00:00.000Z', dismissedAt: null };
 
 function okText(result: ReturnType<typeof build>): string {
   if (!result.ok) throw new Error(`expected a digest, got ${result.reason}`);
@@ -212,5 +215,58 @@ describe('buildDigest', () => {
     expect(onlyUpcoming).toContain('Upcoming 0 ');
     expect(onlyUpcoming).toMatch(/…and \d+ more coming up\./);
     expect(onlyUpcoming).toContain('Reply with a number');
+  });
+});
+
+describe('buildDigest — morning brief', () => {
+  const morning = (assignments: ToddleAssignment[], history = new Map<string, ToddleItemHistory>(), rules: ToddleRule[] = []) =>
+    build(assignments, history, rules, true);
+
+  it('lists only newly overdue items (numbered) and what is due today, and counts the rest', () => {
+    const result = morning(
+      [
+        item({ toddleId: 'new', title: 'Worksheet 4', className: 'Math' }),
+        item({ toddleId: 'old1', title: 'Lab report', className: 'Science' }),
+        item({ toddleId: 'old2', title: 'Map quiz', className: 'Geography' }),
+        item({ toddleId: 'today', title: 'Poem', className: 'English', status: 'pending', dueDate: '2026-12-16', kind: 'in_class' }),
+        item({ toddleId: 'soon', title: 'Fractions sheet', className: 'Math', status: 'pending', dueDate: '2026-12-18' }),
+        item({ toddleId: 'done', title: 'Old reading', status: 'completed' }),
+      ],
+      new Map([['old1', SEEN_BEFORE], ['old2', SEEN_BEFORE], ['done', SEEN_BEFORE]]),
+    );
+
+    const text = okText(result);
+    expect(text).toMatch(/^☀️ Toddle — 1 newly overdue\n\nNewly overdue:\nMath\n 1\. Worksheet 4 — due Mon, Dec 14 · online/);
+    expect(text).toContain('Due today:\n • English — Poem · handed in offline');
+    expect(text).toContain('Still overdue: 2 — listed in the full digest.');
+    expect(text).toContain('Reply with a number');
+    expect(result.ok && result.numbers).toEqual([{ number: 1, toddleId: 'new' }]);
+    expect(text).not.toContain('Lab report');
+    expect(text).not.toContain('Fractions sheet');
+    expect(text).not.toContain('Coming up');
+    expect(text).not.toContain('Completed since last digest');
+  });
+
+  it('still sends a message when nothing is new and nothing is due today', () => {
+    const text = okText(morning([item({ toddleId: 'p1', status: 'pending', dueDate: '2026-12-18' })]));
+    expect(text).toBe('☀️ Toddle — Nothing newly overdue.\n\nDue today: nothing.');
+  });
+
+  it('applies dismissals and rules to newly overdue items without listing what it hid', () => {
+    const text = okText(morning(
+      [
+        item({ toddleId: 'gone', title: 'Dismissed thing' }),
+        item({ toddleId: 'art', title: 'Sketch', className: 'Art' }),
+      ],
+      new Map([['gone', { ...SEEN_BEFORE, firstSeenOverdueAt: null, dismissedAt: '2026-12-15T00:00:00.000Z' }]]),
+      [{ id: 1, type: 'class', value: 'art' }],
+    ));
+    expect(text).toContain('Nothing newly overdue');
+    expect(text).not.toContain('Hidden');
+    expect(text).not.toContain('Reply with a number');
+  });
+
+  it('treats an empty read as a failure', () => {
+    expect(morning([])).toEqual({ ok: false, reason: 'empty_read' });
   });
 });
