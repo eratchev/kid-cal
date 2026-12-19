@@ -1,7 +1,7 @@
 ---
 title: "feat: Toddle graded-work notifications"
 type: feat
-status: active
+status: completed
 date: 2026-12-19
 origin: docs/brainstorms/2026-12-19-toddle-graded-notifications-requirements.md
 ---
