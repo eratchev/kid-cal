@@ -98,6 +98,20 @@ const migrations: Migration[] = [
       `);
     },
   },
+  {
+    version: 6,
+    description: 'Add Toddle grade fingerprints: what was last announced per graded item',
+    up: (db) => {
+      // A hash of each item's levels and comment, never the grade itself (see toddle/grades.ts).
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS toddle_grades (
+          toddle_id TEXT PRIMARY KEY,
+          fingerprint TEXT NOT NULL,
+          announced_at TEXT NOT NULL
+        );
+      `);
+    },
+  },
 ];
 
 export function runMigrations(db: Database.Database): void {
