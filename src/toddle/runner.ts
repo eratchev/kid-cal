@@ -3,7 +3,7 @@ import { getConfig } from '../config.js';
 import { getLogger } from '../logger.js';
 import { sendNotification } from '../reminders/telegram.js';
 import type { StateManager } from '../state/manager.js';
-import type { ToddleAssignment } from '../types.js';
+import type { ToddleAssignment, ToddleGrade } from '../types.js';
 import { buildDigest } from './digest.js';
 import { ToddleError } from './errors.js';
 import type { ToddleErrorCode } from './errors.js';
@@ -16,9 +16,11 @@ export interface ToddleRead {
   sessionExpiresAt: Date;
 }
 
-/** Reads the child's assignments; must stop work when `signal` aborts. */
+/** Reads the child's assignments and grades; each must stop work when `signal` aborts. */
 export interface ToddleReader {
   readAssignments(signal: AbortSignal): Promise<ToddleRead>;
+  /** Graded work the student can see. Rejects rather than returning a partial list. */
+  readGrades(signal: AbortSignal): Promise<ToddleGrade[]>;
 }
 
 /** Start warning this long before the saved sign-in expires, so it never lapses silently. */
