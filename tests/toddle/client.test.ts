@@ -224,7 +224,7 @@ describe('ToddleClient', () => {
 
     it('leaves out work that is not graded yet or not shared with the student', async () => {
       const ids = (await new ToddleClient(path).readGrades(signal())).map((g) => g.toddleId);
-      expect(ids).toEqual(['g-1', 'g-3', 'g-4', 'g-5', 'g-7']);
+      expect(ids).toEqual(['g-1', 'g-3', 'g-4', 'g-5', 'g-7', 'g-8']);
     });
 
     it('shows a plain score as a score, and checklist grading as no level at all', async () => {
@@ -237,6 +237,26 @@ describe('ToddleClient', () => {
       const byId = new Map((await new ToddleClient(path).readGrades(signal())).map((g) => [g.toddleId, g]));
       expect(byId.get('g-5')?.criteria).toEqual([{ label: 'D', level: '4' }]);
       expect(byId.get('g-7')).toMatchObject({ title: 'Map skills worksheet', criteria: [{ label: 'Level', level: '8' }] });
+    });
+
+    it('uses the latest evaluated submission, and joins its live remarks, skipping deleted ones', async () => {
+      const byId = new Map((await new ToddleClient(path).readGrades(signal())).map((g) => [g.toddleId, g]));
+      expect(byId.get('g-8')).toMatchObject({
+        criteria: [{ label: 'B', level: '5' }],
+        comment: 'Good structure.\nCite one more source.',
+      });
+    });
+
+    it('lists an item once when the list shifts and repeats it on the next page', async () => {
+      const page2 = fixture('grades-page2');
+      page2.data.node.tasks.edges.push(fixture('grades-page1').data.node.tasks.edges[0]);
+      fetchMock.mockImplementation(async (_url: string, init: RequestInit) => {
+        const body = JSON.parse(String(init.body)) as Body;
+        return body.variables.after === 'g-cursor-2' ? respond(page2) : toddle(body);
+      });
+
+      const ids = (await new ToddleClient(path).readGrades(signal())).map((g) => g.toddleId);
+      expect(ids.filter((id) => id === 'g-1')).toHaveLength(1);
     });
 
     it('reads completed work only, in the same scope as the digest, page by page', async () => {

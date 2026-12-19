@@ -181,6 +181,84 @@
                 }
               }
             }
+          },
+          {
+            "itemType": "STUDENT_ASSIGNMENT",
+            "item": {
+              "__typename": "StudentAssignment",
+              "id": "g-8",
+              "status": "EVALUATED",
+              "submissions": {
+                "edges": [
+                  {
+                    "evaluations": {
+                      "isEvaluated": true,
+                      "isSharedWithStudent": true,
+                      "evaluatedAt": "2026-12-15T14:00:00.000Z",
+                      "ibPYPElementRatings": [
+                        {
+                          "ibPYPElementId": "obj-b8",
+                          "ibPYPElementType": "MYP_OBJECTIVES",
+                          "value": null,
+                          "isDeleted": false,
+                          "academicCriteriaValue": {
+                            "label": "5"
+                          }
+                        }
+                      ],
+                      "elementRemarks": [
+                        {
+                          "message": "<p>Good structure.</p>",
+                          "isDeleted": false
+                        },
+                        {
+                          "message": "Withdrawn remark.",
+                          "isDeleted": true
+                        },
+                        {
+                          "message": "Cite one more source.",
+                          "isDeleted": false
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "evaluations": {
+                      "isEvaluated": false,
+                      "isSharedWithStudent": false,
+                      "evaluatedAt": null,
+                      "ibPYPElementRatings": [],
+                      "elementRemarks": []
+                    }
+                  }
+                ]
+              },
+              "assignment": {
+                "course": {
+                  "title": "Language Acquisition 7"
+                },
+                "content": {
+                  "__typename": "Assessment",
+                  "title": {
+                    "value": "Resubmitted letter"
+                  },
+                  "templateId": "myp_smt_assessment",
+                  "fields": [
+                    {
+                      "resolvedMinimalTree": {
+                        "__typename": "ResolvedFieldPlannerElementSet",
+                        "nodes": [
+                          {
+                            "id": "obj-b8",
+                            "label": "Criterion B: Reading"
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            }
           }
         ]
       }

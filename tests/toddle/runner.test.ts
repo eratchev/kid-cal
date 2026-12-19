@@ -25,7 +25,7 @@ import { runMigrations } from '../../src/state/migrations.js';
 import { StateManager } from '../../src/state/manager.js';
 import { runToddleDigest } from '../../src/toddle/runner.js';
 import { ToddleError } from '../../src/toddle/errors.js';
-import { gradeFingerprint, GRADE_SCHEME } from '../../src/toddle/grades.js';
+import { buildGradeMessages, diffGrades, gradeFingerprint, GRADE_SCHEME } from '../../src/toddle/grades.js';
 import type { ToddleAssignment, ToddleGrade } from '../../src/types.js';
 
 // Thursday 17 Dec 2026, 10:00 New York — the Wednesday 19:00 slot is due.
@@ -349,9 +349,16 @@ describe('runToddleDigest', () => {
       const problems = await runToddleDigest(state, reader(async () => [overdue], FAR_EXPIRY, async () => many), NOW);
 
       expect(problems).toEqual(['Toddle grades message not sent']);
-      const recorded = state.getToddleGradeFingerprints();
-      expect(recorded.size).toBeGreaterThan(0);
-      expect(recorded.size).toBeLessThan(many.length);
+      const firstPart = buildGradeMessages(diffGrades(many, new Map()))[0].changes.map((c) => c.grade.toddleId);
+      expect([...state.getToddleGradeFingerprints().keys()].sort()).toEqual([...firstPart].sort());
+
+      // Next slot, Telegram working: only the grades that were not sent come again.
+      state.markToddleSlotHandled('2026-12-01T00:00:00.000Z');
+      mockSendNotification.mockReset().mockResolvedValueOnce('510').mockResolvedValue('511');
+      await runToddleDigest(state, reader(async () => [overdue], FAR_EXPIRY, async () => many), NOW);
+      const announced = mockSendNotification.mock.calls.slice(1).map((c) => c[0] as string).join('\n');
+      expect(announced).not.toContain(`Work ${firstPart[0].slice(1)} —`);
+      expect(state.getToddleGradeFingerprints().size).toBe(many.length);
     });
   });
 });

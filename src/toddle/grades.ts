@@ -29,7 +29,8 @@ export interface GradeMessage {
 }
 
 /**
- * A SHA-256 of an item's levels and comment: enough to tell a change, without storing the grade.
+ * A SHA-256 of an item's levels and comment: enough to tell a change. It is a change detector,
+ * not a privacy control — with levels 1–8, an uncommented grade can be recovered from it.
  * JSON keeps levels and comment apart, so "A 5" as a level never matches "A 5" as a comment.
  */
 export function gradeFingerprint(grade: ToddleGrade): string {

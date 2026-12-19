@@ -228,7 +228,10 @@ export class ToddleClient implements ToddleReader {
     const session = readSession(this.sessionPath);
     const scope = await this.readScope(session, signal);
     const edges = await this.readTasks(session, scope, 'COMPLETED', GRADES_QUERY, gradesSchema, signal);
-    return edges.map(toGrade).filter((g): g is ToddleGrade => g !== null);
+    // Keyed by id, as in readAssignments: a list that shifts between pages can repeat an item.
+    const byId = new Map<string, ToddleGrade>();
+    for (const grade of edges.map(toGrade)) if (grade) byId.set(grade.toddleId, grade);
+    return [...byId.values()];
   }
 
   private async readScope(session: ToddleSession, signal: AbortSignal): Promise<ReadScope> {

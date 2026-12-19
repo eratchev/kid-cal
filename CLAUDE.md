@@ -69,14 +69,16 @@ npm run logs:errors   # Errors only (level>=50), whole history
   scheduled slot (`toddle_last_slot` in `app_state`): failures alert and wait for the next slot. A read with zero assignments is a failure, never "nothing overdue".
   Kind rules act only on kinds Toddle supplied (`isStudentSubmissionEnabled`). Digest/rules-list
   replies resolve via `toddle_messages`; relax rules live in `toddle_rules`, separate from
-  `extraction_rules`.
+  `extraction_rules`. Synthetic fixtures in `tests/fixtures/toddle/` — never commit real captures
 - Toddle grades (`src/toddle/grades.ts`): after a slot's digest, when its assignments read
   succeeded, `readGrades` (its own query and time limit) lists released graded work and a
   "Newly graded" message goes out. `toddle_grades` keeps a SHA-256 fingerprint per item, recorded
-  only after its message part is sent; never the grade or comment, which also stay out of logs.
+  only after its message part is sent. It detects changes; it is not a privacy control (levels
+  1–8 without a comment can be recovered from it), so treat kid-cal.db as holding the child's
+  grades. Grades and comments stay out of logs, alerts and health-check pings.
   A missing or different `toddle_grade_scheme` re-baselines silently — bump `GRADE_SCHEME` when
   the fingerprint input or comment normalisation changes. Grade-read failures alert once per
-  outage (`toddle_grade_read_failing`) and report to the health check every slot. Synthetic fixtures in `tests/fixtures/toddle/` — never commit real captures
+  outage (`toddle_grade_read_failing`) and report to the health check every slot.
 
 ## Daemon (launchd)
 
@@ -111,6 +113,7 @@ sqlite3 kid-cal.db "SELECT * FROM events;"
 sqlite3 kid-cal.db "SELECT * FROM sent_reminders;"
 sqlite3 kid-cal.db "SELECT * FROM feedback;"
 sqlite3 kid-cal.db "SELECT * FROM extraction_rules;"   # corrections taught via Telegram
+sqlite3 kid-cal.db "SELECT * FROM toddle_grades;"      # Toddle grades announced (fingerprints)
 ```
 
 ## Daemon (Linux systemd)

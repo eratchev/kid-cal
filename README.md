@@ -178,8 +178,9 @@ setup records every existing grade without sending anything, so only new grades 
 
 Grades are read separately from the digest, so a grade problem never costs you the digest. A
 failed grade check alerts once — not every slot — fails the health check each time, and sends
-one line when grades are back. kid-cal stores only a hash of each grade it has sent, never the
-grade or comment itself, and never writes either to its log.
+one line when grades are back. kid-cal never writes grades or comments to its log. To spot
+changes it stores a hash of each grade it has sent; with levels running only 1–8, a grade without
+a comment can be worked out from its hash, so keep `kid-cal.db` as private as the grades.
 
 ### Reliability
 
@@ -431,7 +432,7 @@ sqlite3 kid-cal.db "SELECT * FROM feedback;"
 sqlite3 kid-cal.db "SELECT * FROM extraction_rules;"
 sqlite3 kid-cal.db "SELECT * FROM toddle_items;"    # assignments seen by the digest
 sqlite3 kid-cal.db "SELECT * FROM toddle_rules;"    # digest rules set by reply
-sqlite3 kid-cal.db "SELECT * FROM toddle_grades;"   # grades announced (hash only)
+sqlite3 kid-cal.db "SELECT * FROM toddle_grades;"   # grades announced (hash per item)
 ```
 
 ---
