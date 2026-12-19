@@ -147,7 +147,7 @@ a count of the rest. It always sends, so a missing brief still means something i
 counts as a digest: the next full digest's "New since last digest" means since the brief.
 
 Toddle has no parent API. kid-cal sends the same two GraphQL queries the parent's To-dos page in
-web.toddleapp.com does, with the parent's own sign-in. That sign-in has a bot check, so kid-cal
+web.toddleapp.com does (plus one for grades), with the parent's own sign-in. That sign-in has a bot check, so kid-cal
 cannot sign in by itself: sign in in a browser, copy the `authorization` header of any `graphql`
 request from the developer tools, and run `npm run toddle:token`. Toddle's sign-in lasts a
 year; kid-cal warns two weeks before it expires and says so plainly if it stops working.
@@ -169,6 +169,19 @@ which is treated as a broken read, never as "nothing overdue" — the parent get
 health check is failed, and kid-cal waits for the next scheduled digest rather than retrying
 every poll cycle. The Toddle step runs last in the cycle and is time-boxed, so it can never
 delay email processing or reminders.
+
+**Newly graded work.** After each digest or morning brief, kid-cal also checks for work the
+teacher has graded and released to the student, and sends one "📝 Newly graded" message: class,
+title, the criterion levels (e.g. `B 6 · C 7`, or a score) and the teacher's comment, cut at 300
+characters. A grade that changes later is sent again, marked "updated". The first check after
+setup records every existing grade without sending anything, so only new grades arrive.
+
+Grades are read separately from the digest, so a grade problem never costs you the digest. A
+failed grade check alerts once — not every slot — fails the health check each time, and sends
+one line when grades are back. If grades go out but can't be saved, you're told they may come
+again. kid-cal never writes grades or comments to its log. To spot
+changes it stores a hash of each grade it has sent; with levels running only 1–8, a grade without
+a comment can be worked out from its hash, so keep `kid-cal.db` as private as the grades.
 
 ### Reliability
 
@@ -420,6 +433,7 @@ sqlite3 kid-cal.db "SELECT * FROM feedback;"
 sqlite3 kid-cal.db "SELECT * FROM extraction_rules;"
 sqlite3 kid-cal.db "SELECT * FROM toddle_items;"    # assignments seen by the digest
 sqlite3 kid-cal.db "SELECT * FROM toddle_rules;"    # digest rules set by reply
+sqlite3 kid-cal.db "SELECT * FROM toddle_grades;"   # grades announced (hash per item)
 ```
 
 ---

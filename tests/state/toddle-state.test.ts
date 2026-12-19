@@ -196,4 +196,53 @@ describe('StateManager — Toddle', () => {
     });
     expect(manager.getToddleClassNames()).toEqual(['English', 'Visual Arts 7']);
   });
+
+  describe('grade fingerprints', () => {
+    it('starts with no fingerprints, no scheme and no grade outage', () => {
+      expect(manager.getToddleGradeFingerprints().size).toBe(0);
+      expect(manager.getToddleGradeScheme()).toBeNull();
+      expect(manager.isToddleGradeReadFailing()).toBe(false);
+    });
+
+    it('reads back recorded fingerprints and overwrites a changed one', () => {
+      manager.recordToddleGrades([{ toddleId: 'g1', fingerprint: 'aaa' }, { toddleId: 'g2', fingerprint: 'bbb' }], '2026-12-19T15:00:00.000Z');
+      manager.recordToddleGrades([{ toddleId: 'g1', fingerprint: 'ccc' }], '2026-12-20T15:00:00.000Z');
+
+      expect(manager.getToddleGradeFingerprints()).toEqual(new Map([['g1', 'ccc'], ['g2', 'bbb']]));
+    });
+
+    it('records an empty baseline and sets the scheme, so later reads announce', () => {
+      manager.baselineToddleGrades([], 'v1', '2026-12-19T15:00:00.000Z');
+
+      expect(manager.getToddleGradeScheme()).toBe('v1');
+      expect(manager.getToddleGradeFingerprints().size).toBe(0);
+    });
+
+    it('replaces every fingerprint and the scheme together on a re-baseline', () => {
+      manager.baselineToddleGrades([{ toddleId: 'g1', fingerprint: 'old' }, { toddleId: 'gone', fingerprint: 'x' }], 'v1', 't1');
+      manager.baselineToddleGrades([{ toddleId: 'g1', fingerprint: 'new' }], 'v2', 't2');
+
+      expect(manager.getToddleGradeScheme()).toBe('v2');
+      expect(manager.getToddleGradeFingerprints()).toEqual(new Map([['g1', 'new']]));
+    });
+
+    it('leaves fingerprints and scheme untouched when a baseline fails part-way', () => {
+      manager.baselineToddleGrades([{ toddleId: 'g1', fingerprint: 'old' }], 'v1', 't1');
+
+      // A fingerprint the column rejects (NOT NULL) aborts the whole transaction.
+      expect(() => manager.baselineToddleGrades(
+        [{ toddleId: 'g2', fingerprint: 'ok' }, { toddleId: 'g3', fingerprint: null as unknown as string }], 'v2', 't2',
+      )).toThrow();
+
+      expect(manager.getToddleGradeScheme()).toBe('v1');
+      expect(manager.getToddleGradeFingerprints()).toEqual(new Map([['g1', 'old']]));
+    });
+
+    it('remembers whether grade reads are currently failing', () => {
+      manager.setToddleGradeReadFailing(true);
+      expect(manager.isToddleGradeReadFailing()).toBe(true);
+      manager.setToddleGradeReadFailing(false);
+      expect(manager.isToddleGradeReadFailing()).toBe(false);
+    });
+  });
 });

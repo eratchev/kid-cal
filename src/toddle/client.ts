@@ -1,7 +1,8 @@
+import { convert } from 'html-to-text';
 import { z } from 'zod';
 import { getConfig } from '../config.js';
 import { getLogger } from '../logger.js';
-import type { ToddleAssignment, ToddleKind, ToddleStatus } from '../types.js';
+import type { ToddleAssignment, ToddleCriterion, ToddleGrade, ToddleKind, ToddleStatus } from '../types.js';
 import { ToddleError } from './errors.js';
 import type { ToddleRead, ToddleReader } from './runner.js';
 import { readSession } from './session.js';
@@ -39,7 +40,12 @@ const CHILDREN_QUERY = `query getMergedChildren($id: ID!, $type: ENTITY_TYPE_ENU
   }
 }`;
 
-const TASKS_QUERY = `query getStudentTasks($userId: ID!, $studentIds: [ID!], $filters: TaskFilter, $first: Int, $after: String, $type: ENTITY_TYPE_ENUM!) {
+/**
+ * The parent's To-dos list, one page at a time, asking `itemFields` of each StudentAssignment.
+ * The digest and the grade read each send their own copy, so a field Toddle rejects fails one only.
+ */
+function tasksQuery(itemFields: string): string {
+  return `query getStudentTasks($userId: ID!, $studentIds: [ID!], $filters: TaskFilter, $first: Int, $after: String, $type: ENTITY_TYPE_ENUM!) {
   node(id: $userId, type: $type) {
     id
     ... on FamilyMember {
@@ -50,6 +56,17 @@ const TASKS_QUERY = `query getStudentTasks($userId: ID!, $studentIds: [ID!], $fi
           item {
             id
             ... on StudentAssignment {
+${itemFields}
+            }
+          }
+        }
+      }
+    }
+  }
+}`;
+}
+
+const TASKS_QUERY = tasksQuery(`
               status
               assignment {
                 deadline
@@ -59,14 +76,36 @@ const TASKS_QUERY = `query getStudentTasks($userId: ID!, $studentIds: [ID!], $fi
                   ... on Assessment { title { value } }
                   ... on AssignmentResource { label }
                 }
+              }`);
+
+/*
+ * Completed work with each item's evaluation. Toddle's own pages load grades one assignment at a
+ * time; asking for them on this list costs one request per page instead. Objective levels (1–8)
+ * are ratings whose element id names one of the assessment's objectives.
+ */
+const GRADES_QUERY = tasksQuery(`
+              submissions {
+                edges {
+                  evaluations {
+                    isEvaluated
+                    isSharedWithStudent
+                    ibPYPElementRatings { ibPYPElementId ibPYPElementType value isDeleted academicCriteriaValue { label } }
+                    elementRemarks { message isDeleted }
+                  }
+                }
               }
-            }
-          }
-        }
-      }
-    }
-  }
-}`;
+              assignment {
+                course { title }
+                content {
+                  ... on Assessment {
+                    title { value }
+                    fields(uids: ["objectivesMYP"]) {
+                      resolvedMinimalTree { ... on ResolvedFieldPlannerElementSet { nodes { id label } } }
+                    }
+                  }
+                  ... on AssignmentResource { label }
+                }
+              }`);
 
 const childrenSchema = z.object({
   node: z.object({
@@ -83,31 +122,74 @@ const childrenSchema = z.object({
   }),
 });
 
-const tasksSchema = z.object({
-  node: z.object({
-    tasks: z.object({
-      pageInfo: z.object({ hasNextPage: z.boolean(), endCursor: z.string().nullable() }),
-      edges: z.array(z.object({
-        itemType: z.string(),
-        item: z.object({
-          id: z.string(),
-          status: z.string().nullish(),
-          assignment: z.object({
-            deadline: z.string().nullish(),
-            isStudentSubmissionEnabled: z.boolean().nullish(),
-            course: z.object({ title: z.string().nullish() }).nullish(),
-            content: z.object({
-              title: z.object({ value: z.string().nullish() }).nullish(),
-              label: z.string().nullish(),
-            }).nullish(),
-          }).nullish(),
-        }).nullable(),
-      })),
+/** One page of the To-dos list, with `item` holding whatever the query asked of each assignment. */
+function taskPageSchema<T extends z.ZodTypeAny>(item: T) {
+  return z.object({
+    node: z.object({
+      tasks: z.object({
+        pageInfo: z.object({ hasNextPage: z.boolean(), endCursor: z.string().nullable() }),
+        edges: z.array(z.object({ itemType: z.string(), item: item.nullable() })),
+      }),
     }),
-  }),
-});
+  });
+}
+
+const tasksSchema = taskPageSchema(z.object({
+  id: z.string(),
+  status: z.string().nullish(),
+  assignment: z.object({
+    deadline: z.string().nullish(),
+    isStudentSubmissionEnabled: z.boolean().nullish(),
+    course: z.object({ title: z.string().nullish() }).nullish(),
+    content: z.object({
+      title: z.object({ value: z.string().nullish() }).nullish(),
+      label: z.string().nullish(),
+    }).nullish(),
+  }).nullish(),
+}));
+
+const gradesSchema = taskPageSchema(z.object({
+  id: z.string(),
+  submissions: z.object({
+    edges: z.array(z.object({
+      evaluations: z.object({
+        isEvaluated: z.boolean().nullish(),
+        isSharedWithStudent: z.boolean().nullish(),
+        ibPYPElementRatings: z.array(z.object({
+          ibPYPElementId: z.string().nullish(),
+          ibPYPElementType: z.string().nullish(),
+          value: z.string().nullish(),
+          isDeleted: z.boolean().nullish(),
+          academicCriteriaValue: z.object({ label: z.string().nullish() }).nullish(),
+        })).nullish(),
+        elementRemarks: z.array(z.object({
+          message: z.string().nullish(),
+          isDeleted: z.boolean().nullish(),
+        })).nullish(),
+      }).nullish(),
+    })),
+  }).nullish(),
+  assignment: z.object({
+    course: z.object({ title: z.string().nullish() }).nullish(),
+    content: z.object({
+      title: z.object({ value: z.string().nullish() }).nullish(),
+      label: z.string().nullish(),
+      fields: z.array(z.object({
+        resolvedMinimalTree: z.object({
+          nodes: z.array(z.object({ id: z.string(), label: z.string().nullish() })).nullish(),
+        }).nullish(),
+      })).nullish(),
+    }).nullish(),
+  }).nullish(),
+}));
 
 type TaskEdge = z.infer<typeof tasksSchema>['node']['tasks']['edges'][number];
+type GradeEdge = z.infer<typeof gradesSchema>['node']['tasks']['edges'][number];
+
+/** A page as `readTasks` needs it, whatever each query asks of the items. */
+interface TaskPage<E> {
+  node: { tasks: { pageInfo: { hasNextPage: boolean; endCursor: string | null }; edges: E[] } };
+}
 
 /** Which child, school year, program and courses the parent's To-dos page shows. */
 interface ReadScope {
@@ -130,12 +212,26 @@ export class ToddleClient implements ToddleReader {
 
     const byId = new Map<string, ToddleAssignment>();
     for (const completionStatus of ['TODO', 'COMPLETED'] as const) {
-      for (const edge of await this.readTasks(session, scope, completionStatus, signal)) {
+      for (const edge of await this.readTasks(session, scope, completionStatus, TASKS_QUERY, tasksSchema, signal)) {
         const assignment = toAssignment(edge, completionStatus);
         if (assignment) byId.set(assignment.toddleId, assignment);
       }
     }
     return { assignments: [...byId.values()], sessionExpiresAt: session.expiresAt };
+  }
+
+  /**
+   * Graded work the student can see, read separately from `readAssignments`. Any failure rejects
+   * the whole read: a partial list would look like grades that vanished, or old grades as new.
+   */
+  async readGrades(signal: AbortSignal): Promise<ToddleGrade[]> {
+    const session = readSession(this.sessionPath);
+    const scope = await this.readScope(session, signal);
+    const edges = await this.readTasks(session, scope, 'COMPLETED', GRADES_QUERY, gradesSchema, signal);
+    // Keyed by id, as in readAssignments: a list that shifts between pages can repeat an item.
+    const byId = new Map<string, ToddleGrade>();
+    for (const grade of edges.map(toGrade)) if (grade) byId.set(grade.toddleId, grade);
+    return [...byId.values()];
   }
 
   private async readScope(session: ToddleSession, signal: AbortSignal): Promise<ReadScope> {
@@ -160,16 +256,18 @@ export class ToddleClient implements ToddleReader {
     return { childId: child.id, academicYearId, curriculumProgramIds, courseIds };
   }
 
-  private async readTasks(
+  private async readTasks<E>(
     session: ToddleSession,
     scope: ReadScope,
     completionStatus: 'TODO' | 'COMPLETED',
+    query: string,
+    schema: z.ZodType<TaskPage<E>>,
     signal: AbortSignal,
-  ): Promise<TaskEdge[]> {
-    const edges: TaskEdge[] = [];
+  ): Promise<E[]> {
+    const edges: E[] = [];
     let after: string | undefined;
     for (let page = 0; page < MAX_PAGES; page++) {
-      const data = await this.query(session, 'getStudentTasks', TASKS_QUERY, {
+      const data = await this.query(session, 'getStudentTasks', query, {
         userId: session.userId,
         type: 'FAMILY_MEMBER',
         studentIds: [scope.childId],
@@ -187,11 +285,15 @@ export class ToddleClient implements ToddleReader {
           searchText: '',
           projectGroupIds: [],
         },
-      }, tasksSchema, signal);
+      }, schema, signal);
 
       const { edges: pageEdges, pageInfo } = data.node.tasks;
       edges.push(...pageEdges);
-      if (!pageInfo.hasNextPage) return edges;
+      if (!pageInfo.hasNextPage) {
+        // Counts only, to size the time limits as the school year's work piles up.
+        getLogger().info({ completionStatus, pages: page + 1, items: edges.length }, 'Toddle tasks read');
+        return edges;
+      }
       if (!pageInfo.endCursor || pageInfo.endCursor === after) throw new ToddleError('unexpected_response');
       after = pageInfo.endCursor;
     }
@@ -281,6 +383,61 @@ function toAssignment(edge: TaskEdge, completionStatus: 'TODO' | 'COMPLETED'): T
     status,
     kind,
   };
+}
+
+/** "Objective B: Inquiring and designing" → "B"; anything else is kept as Toddle wrote it. */
+const OBJECTIVE_LETTER = /^(?:objective|criterion)\s+([A-Z])\b/i;
+
+/** One completed task as graded work, or null when it is not graded or not yet shared with the student. */
+function toGrade(edge: GradeEdge): ToddleGrade | null {
+  if (edge.itemType !== 'STUDENT_ASSIGNMENT' || !edge.item) return null;
+  const { item } = edge;
+  // The latest submission's evaluation, and only once the teacher has released it.
+  const evaluation = (item.submissions?.edges ?? []).map((s) => s.evaluations).filter((e) => e?.isEvaluated).at(-1);
+  if (!evaluation?.isSharedWithStudent) return null;
+
+  const content = item.assignment?.content;
+  const objectiveNames = new Map(
+    (content?.fields ?? []).flatMap((f) => f.resolvedMinimalTree?.nodes ?? []).map((n) => [n.id, n.label ?? '']),
+  );
+
+  const criteria: ToddleCriterion[] = [];
+  for (const rating of evaluation.ibPYPElementRatings ?? []) {
+    if (rating.isDeleted) continue;
+    const level = rating.academicCriteriaValue?.label ?? rating.value;
+    if (!level) continue;
+    let label: string;
+    if (rating.ibPYPElementType === 'SCORE') {
+      label = 'Score';
+    } else {
+      const name = objectiveNames.get(rating.ibPYPElementId ?? '')?.trim();
+      label = name ? (OBJECTIVE_LETTER.exec(name)?.[1]?.toUpperCase() ?? name) : 'Level';
+    }
+    criteria.push({ label, level });
+  }
+  // A stable order, so the same grade always fingerprints the same way.
+  criteria.sort((a, b) => a.label.localeCompare(b.label) || a.level.localeCompare(b.level));
+
+  const comment = (evaluation.elementRemarks ?? [])
+    .filter((r) => !r.isDeleted && r.message)
+    .map((r) => plainText(r.message!))
+    .filter(Boolean)
+    .join('\n');
+
+  return {
+    toddleId: item.id,
+    title: content?.title?.value || content?.label || '(untitled)',
+    className: item.assignment?.course?.title || '(no class)',
+    criteria,
+    comment: comment || null,
+  };
+}
+
+/** Teacher rich text as one tidy line of plain text, so markup-only edits do not look like changes. */
+function plainText(html: string): string {
+  return convert(html, { wordwrap: false, selectors: [{ selector: 'a', options: { ignoreHref: true } }] })
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 /** The Toddle reader the daemon uses, or null when the digest is not enabled. */

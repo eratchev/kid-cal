@@ -28,6 +28,16 @@ export const MAX_EMAIL_ATTEMPTS = 3;
 /** app_state key holding the last Toddle digest slot that was run (sent or failed). */
 const TODDLE_LAST_SLOT_KEY = 'toddle_last_slot';
 
+/**
+ * app_state key holding the grade fingerprint scheme the stored fingerprints were made with.
+ * Unset means no grade baseline yet; a value other than the code's means the fingerprints are
+ * stale. Either way the next grade read re-baselines silently instead of announcing.
+ */
+const TODDLE_GRADE_SCHEME_KEY = 'toddle_grade_scheme';
+
+/** app_state key set while grade reads are failing, so the parent is alerted once per outage. */
+const TODDLE_GRADE_FAILING_KEY = 'toddle_grade_read_failing';
+
 export class StateManager {
   private db: Database.Database;
   private logger = getLogger();
@@ -584,6 +594,52 @@ export class StateManager {
       "UPDATE toddle_rules SET removed_at = datetime('now') WHERE id = ? AND removed_at IS NULL"
     ).run(id);
     return result.changes > 0;
+  }
+
+  // ---- Toddle grades ----
+
+  /** The fingerprint last announced (or baselined) for each graded item, by Toddle id. */
+  getToddleGradeFingerprints(): Map<string, string> {
+    const rows = this.db.prepare('SELECT toddle_id, fingerprint FROM toddle_grades').all() as
+      { toddle_id: string; fingerprint: string }[];
+    return new Map(rows.map((r) => [r.toddle_id, r.fingerprint]));
+  }
+
+  /** Record fingerprints for items just announced, replacing earlier ones. All or nothing. */
+  recordToddleGrades(grades: { toddleId: string; fingerprint: string }[], now: string): void {
+    this.transaction(() => this.upsertToddleGrades(grades, now));
+  }
+
+  /**
+   * Replace every stored fingerprint with a silent baseline made with `scheme`, and record the
+   * scheme, in one transaction: a crash cannot leave the scheme set without its baseline.
+   */
+  baselineToddleGrades(grades: { toddleId: string; fingerprint: string }[], scheme: string, now: string): void {
+    this.transaction(() => {
+      this.db.prepare('DELETE FROM toddle_grades').run();
+      this.upsertToddleGrades(grades, now);
+      this.setAppState(TODDLE_GRADE_SCHEME_KEY, scheme);
+    });
+  }
+
+  getToddleGradeScheme(): string | null {
+    return this.getAppState(TODDLE_GRADE_SCHEME_KEY);
+  }
+
+  isToddleGradeReadFailing(): boolean {
+    return this.getAppState(TODDLE_GRADE_FAILING_KEY) === 'true';
+  }
+
+  setToddleGradeReadFailing(failing: boolean): void {
+    this.setAppState(TODDLE_GRADE_FAILING_KEY, failing ? 'true' : 'false');
+  }
+
+  private upsertToddleGrades(grades: { toddleId: string; fingerprint: string }[], now: string): void {
+    const upsert = this.db.prepare(`
+      INSERT INTO toddle_grades (toddle_id, fingerprint, announced_at) VALUES (?, ?, ?)
+      ON CONFLICT(toddle_id) DO UPDATE SET fingerprint = excluded.fingerprint, announced_at = excluded.announced_at
+    `);
+    for (const { toddleId, fingerprint } of grades) upsert.run(toddleId, fingerprint, now);
   }
 
   private insertToddleMessage(

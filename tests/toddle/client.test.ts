@@ -21,7 +21,7 @@ const fixture = (name: string) =>
 
 const TOKEN = makeToken({ id: '1001', ut: 'parent', region: 'us-east-1', exp: Math.floor(Date.UTC(2027, 11, 14) / 1000) });
 
-type Body = { operationName: string; variables: Record<string, any> };
+type Body = { operationName: string; query: string; variables: Record<string, any> };
 
 function respond(json: unknown, status = 200): Response {
   return new Response(JSON.stringify(json), { status, headers: { 'content-type': 'application/json' } });
@@ -30,6 +30,10 @@ function respond(json: unknown, status = 200): Response {
 /** Answers like Toddle does for the synthetic child: TODO in two pages, COMPLETED in one. */
 function toddle(body: Body): Response {
   if (body.operationName === 'getMergedChildren') return respond(fixture('merged-children'));
+  // The grade read: completed work with its evaluations, in two pages.
+  if (body.query.includes('evaluations')) {
+    return respond(fixture(body.variables.after === 'g-cursor-2' ? 'grades-page2' : 'grades-page1'));
+  }
   const status = body.variables.filters.completionStatus;
   if (status === 'COMPLETED') return respond(fixture('tasks-completed'));
   return respond(fixture(body.variables.after === 'cursor-2' ? 'tasks-todo-page2' : 'tasks-todo-page1'));
@@ -205,4 +209,88 @@ describe('ToddleClient', () => {
       await expect(new ToddleClient(path).readAssignments(signal())).rejects.toEqual(new ToddleError('auth'));
     },
   );
+
+  describe('readGrades', () => {
+    it('returns released graded work with criteria in label order and plain-text comments', async () => {
+      const grades = await new ToddleClient(path).readGrades(signal());
+      const byId = new Map(grades.map((g) => [g.toddleId, g]));
+
+      expect(byId.get('g-1')).toEqual({
+        toddleId: 'g-1', title: 'Unit 2 test: forces', className: 'Sciences 7',
+        criteria: [{ label: 'B', level: '6' }, { label: 'C', level: '7' }],
+        comment: 'Clear method. Check your units.',
+      });
+    });
+
+    it('leaves out work that is not graded yet or not shared with the student', async () => {
+      const ids = (await new ToddleClient(path).readGrades(signal())).map((g) => g.toddleId);
+      expect(ids).toEqual(['g-1', 'g-3', 'g-4', 'g-5', 'g-7', 'g-8']);
+    });
+
+    it('shows a plain score as a score, and checklist grading as no level at all', async () => {
+      const byId = new Map((await new ToddleClient(path).readGrades(signal())).map((g) => [g.toddleId, g]));
+      expect(byId.get('g-3')?.criteria).toEqual([{ label: 'Score', level: '16' }]);
+      expect(byId.get('g-4')).toMatchObject({ criteria: [], comment: null });
+    });
+
+    it('ignores deleted ratings, and labels a level whose objective Toddle did not name', async () => {
+      const byId = new Map((await new ToddleClient(path).readGrades(signal())).map((g) => [g.toddleId, g]));
+      expect(byId.get('g-5')?.criteria).toEqual([{ label: 'D', level: '4' }]);
+      expect(byId.get('g-7')).toMatchObject({ title: 'Map skills worksheet', criteria: [{ label: 'Level', level: '8' }] });
+    });
+
+    it('uses the latest evaluated submission, and joins its live remarks, skipping deleted ones', async () => {
+      const byId = new Map((await new ToddleClient(path).readGrades(signal())).map((g) => [g.toddleId, g]));
+      expect(byId.get('g-8')).toMatchObject({
+        criteria: [{ label: 'B', level: '5' }],
+        comment: 'Good structure.\nCite one more source.',
+      });
+    });
+
+    it('lists an item once when the list shifts and repeats it on the next page', async () => {
+      const page2 = fixture('grades-page2');
+      page2.data.node.tasks.edges.push(fixture('grades-page1').data.node.tasks.edges[0]);
+      fetchMock.mockImplementation(async (_url: string, init: RequestInit) => {
+        const body = JSON.parse(String(init.body)) as Body;
+        return body.variables.after === 'g-cursor-2' ? respond(page2) : toddle(body);
+      });
+
+      const ids = (await new ToddleClient(path).readGrades(signal())).map((g) => g.toddleId);
+      expect(ids.filter((id) => id === 'g-1')).toHaveLength(1);
+    });
+
+    it('reads completed work only, in the same scope as the digest, page by page', async () => {
+      await new ToddleClient(path).readGrades(signal());
+
+      const grades = bodies().filter((b) => b.query.includes('evaluations'));
+      expect(grades.map((b) => [b.variables.filters.completionStatus, b.variables.after ?? null])).toEqual([
+        ['COMPLETED', null], ['COMPLETED', 'g-cursor-2'],
+      ]);
+      expect(grades[0].variables.filters).toMatchObject({ academicYearId: 'year-2026', courseIds: ['course-eng', 'course-math', 'course-sci'] });
+    });
+
+    it('keeps grade fields out of the digest read, so a grade-field change cannot break the digest', async () => {
+      await new ToddleClient(path).readAssignments(signal());
+      expect(bodies().some((b) => b.query.includes('evaluations'))).toBe(false);
+    });
+
+    it('fails the whole read, without echoing Toddle text, when a grade page is rejected', async () => {
+      fetchMock.mockImplementation(async (_url: string, init: RequestInit) => {
+        const body = JSON.parse(String(init.body)) as Body;
+        if (body.variables.after === 'g-cursor-2') return respond({ errors: [{ message: 'Cannot query field "evaluations" on secret text' }] });
+        return toddle(body);
+      });
+      const error = await new ToddleClient(path).readGrades(signal()).catch((e: unknown) => e);
+      expect(error).toEqual(new ToddleError('unexpected_response'));
+      expect(String((error as Error).message)).not.toContain('secret');
+    });
+
+    it('reports a rejected sign-in on the grade read as a sign-in problem', async () => {
+      fetchMock.mockImplementation(async (_url: string, init: RequestInit) => {
+        const body = JSON.parse(String(init.body)) as Body;
+        return body.query.includes('evaluations') ? respond({ message: 'Unauthorized' }, 401) : toddle(body);
+      });
+      await expect(new ToddleClient(path).readGrades(signal())).rejects.toEqual(new ToddleError('auth'));
+    });
+  });
 });

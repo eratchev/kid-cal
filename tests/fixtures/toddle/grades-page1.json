@@ -1,0 +1,188 @@
+{
+  "data": {
+    "node": {
+      "id": "1001",
+      "__typename": "FamilyMember",
+      "tasks": {
+        "pageInfo": {
+          "hasNextPage": true,
+          "endCursor": "g-cursor-2"
+        },
+        "edges": [
+          {
+            "itemType": "STUDENT_ASSIGNMENT",
+            "item": {
+              "__typename": "StudentAssignment",
+              "id": "g-1",
+              "status": "EVALUATED",
+              "submissions": {
+                "edges": [
+                  {
+                    "evaluations": {
+                      "isEvaluated": true,
+                      "isSharedWithStudent": true,
+                      "evaluatedAt": "2026-12-16T14:00:00.000Z",
+                      "ibPYPElementRatings": [
+                        {
+                          "ibPYPElementId": "obj-b",
+                          "ibPYPElementType": "MYP_OBJECTIVES",
+                          "value": null,
+                          "isDeleted": false,
+                          "academicCriteriaValue": {
+                            "label": "6"
+                          }
+                        },
+                        {
+                          "ibPYPElementId": "obj-c",
+                          "ibPYPElementType": "MYP_OBJECTIVES",
+                          "value": null,
+                          "isDeleted": false,
+                          "academicCriteriaValue": {
+                            "label": "7"
+                          }
+                        }
+                      ],
+                      "elementRemarks": [
+                        {
+                          "message": "<p>Clear method.&nbsp; Check your <b>units</b>.</p>",
+                          "isDeleted": false
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              "assignment": {
+                "course": {
+                  "title": "Sciences 7"
+                },
+                "content": {
+                  "__typename": "Assessment",
+                  "title": {
+                    "value": "Unit 2 test: forces"
+                  },
+                  "templateId": "myp_smt_assessment",
+                  "fields": [
+                    {
+                      "resolvedMinimalTree": {
+                        "__typename": "ResolvedFieldPlannerElementSet",
+                        "nodes": [
+                          {
+                            "id": "obj-b",
+                            "label": "Objective B: Inquiring and designing"
+                          },
+                          {
+                            "id": "obj-c",
+                            "label": "Objective C: Processing and evaluating"
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "itemType": "STUDENT_ASSIGNMENT",
+            "item": {
+              "__typename": "StudentAssignment",
+              "id": "g-2",
+              "status": "COMPLETED",
+              "submissions": {
+                "edges": [
+                  {
+                    "evaluations": {
+                      "isEvaluated": true,
+                      "isSharedWithStudent": false,
+                      "evaluatedAt": "2026-12-16T14:00:00.000Z",
+                      "ibPYPElementRatings": [
+                        {
+                          "ibPYPElementId": "obj-a",
+                          "ibPYPElementType": "MYP_OBJECTIVES",
+                          "value": null,
+                          "isDeleted": false,
+                          "academicCriteriaValue": {
+                            "label": "5"
+                          }
+                        }
+                      ],
+                      "elementRemarks": []
+                    }
+                  }
+                ]
+              },
+              "assignment": {
+                "course": {
+                  "title": "English 7"
+                },
+                "content": {
+                  "__typename": "Assessment",
+                  "title": {
+                    "value": "Poetry reflection"
+                  },
+                  "templateId": "myp_fmt_assessment",
+                  "fields": [
+                    {
+                      "resolvedMinimalTree": {
+                        "__typename": "ResolvedFieldPlannerElementSet",
+                        "nodes": [
+                          {
+                            "id": "obj-a",
+                            "label": "Objective A: Analysing"
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "itemType": "STUDENT_ASSIGNMENT",
+            "item": {
+              "__typename": "StudentAssignment",
+              "id": "g-3",
+              "status": "EVALUATED",
+              "submissions": {
+                "edges": [
+                  {
+                    "evaluations": {
+                      "isEvaluated": true,
+                      "isSharedWithStudent": true,
+                      "evaluatedAt": "2026-12-16T14:00:00.000Z",
+                      "ibPYPElementRatings": [
+                        {
+                          "ibPYPElementId": "score-1",
+                          "ibPYPElementType": "SCORE",
+                          "value": "16",
+                          "isDeleted": false,
+                          "academicCriteriaValue": null
+                        }
+                      ],
+                      "elementRemarks": []
+                    }
+                  }
+                ]
+              },
+              "assignment": {
+                "course": {
+                  "title": "Mathematics 7"
+                },
+                "content": {
+                  "__typename": "Assessment",
+                  "title": {
+                    "value": "Fractions quiz"
+                  },
+                  "templateId": "myp_fmt_assessment",
+                  "fields": []
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

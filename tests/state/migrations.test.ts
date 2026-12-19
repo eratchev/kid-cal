@@ -81,7 +81,7 @@ describe('runMigrations', () => {
         runMigrations(db);
 
     const version = db.prepare('SELECT MAX(version) as version FROM schema_version').get() as { version: number };
-    expect(version.version).toBe(5);
+    expect(version.version).toBe(6);
 
     db.close();
   });
@@ -94,7 +94,7 @@ describe('runMigrations', () => {
     runMigrations(db);
 
     const version = db.prepare('SELECT MAX(version) as version FROM schema_version').get() as { version: number };
-    expect(version.version).toBe(5);
+    expect(version.version).toBe(6);
 
     db.close();
   });
@@ -179,8 +179,19 @@ describe('migration 5 — Toddle digest', () => {
     expect(columns(db, 'toddle_rules')).toEqual(expect.arrayContaining(['type', 'value', 'removed_at']));
     const version = db.prepare('SELECT MAX(version) as version FROM schema_version').get() as
       { version: number };
-    expect(version.version).toBe(5);
+    expect(version.version).toBe(6);
 
+    db.close();
+  });
+});
+
+describe('migration 6 — Toddle grade fingerprints', () => {
+  it('adds the grade fingerprint table to an existing database', () => {
+    const db = makeV2Database();
+
+    runMigrations(db);
+
+    expect(columns(db, 'toddle_grades')).toEqual(expect.arrayContaining(['toddle_id', 'fingerprint', 'announced_at']));
     db.close();
   });
 });

@@ -150,6 +150,24 @@ export interface ToddleAssignment {
   kind: ToddleKind;
 }
 
+/** One graded criterion: an objective letter (or "Score", or "Level") and the level given. */
+export interface ToddleCriterion {
+  label: string;
+  level: string;
+}
+
+/** Graded work the student can see, as read from Toddle. */
+export interface ToddleGrade {
+  /** The same id as the assignment's ToddleAssignment.toddleId. */
+  toddleId: string;
+  title: string;
+  className: string;
+  /** In a stable order; empty when Toddle graded it without a level (e.g. a checklist). */
+  criteria: ToddleCriterion[];
+  /** The teacher's remarks as plain text, or null when there are none. */
+  comment: string | null;
+}
+
 /** What kid-cal remembers about an assignment between digests. */
 export interface ToddleItemHistory {
   lastStatus: ToddleStatus;

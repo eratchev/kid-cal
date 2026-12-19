@@ -3,11 +3,13 @@ import { getConfig } from '../config.js';
 import { getLogger } from '../logger.js';
 import { sendNotification } from '../reminders/telegram.js';
 import type { StateManager } from '../state/manager.js';
-import type { ToddleAssignment } from '../types.js';
+import type { ToddleAssignment, ToddleGrade } from '../types.js';
 import { buildDigest } from './digest.js';
 import { ToddleError } from './errors.js';
 import type { ToddleErrorCode } from './errors.js';
+import { buildGradeMessages, diffGrades, GRADE_SCHEME, gradeFingerprint } from './grades.js';
 import { isDigestDue } from './schedule.js';
+import type { Slot } from './schedule.js';
 
 /** One successful read of the child's assignments. */
 export interface ToddleRead {
@@ -16,9 +18,11 @@ export interface ToddleRead {
   sessionExpiresAt: Date;
 }
 
-/** Reads the child's assignments; must stop work when `signal` aborts. */
+/** Reads the child's assignments and grades; each must stop work when `signal` aborts. */
 export interface ToddleReader {
   readAssignments(signal: AbortSignal): Promise<ToddleRead>;
+  /** Graded work the student can see. Rejects rather than returning a partial list. */
+  readGrades(signal: AbortSignal): Promise<ToddleGrade[]>;
 }
 
 /** Start warning this long before the saved sign-in expires, so it never lapses silently. */
@@ -29,6 +33,13 @@ const SESSION_EXPIRY_WARNING_MS = 14 * 24 * 60 * 60 * 1000;
  * up the next poll cycle.
  */
 const TODDLE_STEP_TIMEOUT_MS = 4 * 60 * 1000;
+
+/**
+ * Upper bound on the grade read, which runs after the digest in the same slot: the worst case
+ * per slot is both limits, before the next email poll. The read pages through all completed
+ * work, which grows over the school year; the logged `elapsedMs` shows how close it gets.
+ */
+const GRADE_STEP_TIMEOUT_MS = 3 * 60 * 1000;
 
 type FailureReason = ToddleErrorCode | 'empty_read' | 'send_failed' | 'unknown';
 
@@ -56,29 +67,57 @@ function untilAborted<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
 }
 
 /**
- * Send the Toddle digest if one is due. Returns a health-check problem string, or null.
+ * Run the Toddle step if a digest slot is due: the digest, then the grade check. Returns the
+ * health-check problems found (empty when all went well). Never throws.
  *
- * Each scheduled slot gets one attempt. On failure the parent is alerted at once and the slot
- * is marked done, so a broken read waits for the next slot instead of hammering Toddle every
- * poll cycle. Never throws.
+ * Each scheduled slot gets one digest attempt. On failure the parent is alerted at once and the
+ * slot is marked done, so a broken read waits for the next slot instead of hammering Toddle every
+ * poll cycle. The grade check runs only after the slot is settled, and only when the assignments
+ * read succeeded, so neither step can cost the parent the other.
  */
 export async function runToddleDigest(
   stateManager: StateManager,
   reader: ToddleReader,
   now: Date = new Date(),
   timeoutMs: number = TODDLE_STEP_TIMEOUT_MS,
-): Promise<string | null> {
+  gradeTimeoutMs: number = GRADE_STEP_TIMEOUT_MS,
+): Promise<string[]> {
   const config = getConfig();
-  const logger = getLogger();
-
   const hours = config.TODDLE_MORNING_HOUR === undefined
     ? [config.TODDLE_DIGEST_HOUR]
     : [config.TODDLE_DIGEST_HOUR, config.TODDLE_MORNING_HOUR];
   const due = isDigestDue(now, stateManager.getToddleLastSlot(), config.TODDLE_DIGEST_DAYS, hours, config.TIMEZONE);
-  if (!due) return null;
+  if (!due) return [];
+
+  const digest = await runDigest(stateManager, reader, due, now, timeoutMs);
+  const problems = digest.problem ? [digest.problem] : [];
+  if (digest.readSucceeded) {
+    const gradeProblem = await runGradeCheck(stateManager, reader, now, gradeTimeoutMs);
+    if (gradeProblem) problems.push(gradeProblem);
+  }
+  return problems;
+}
+
+/** How a slot's digest went: its health-check problem, and whether Toddle was read successfully. */
+interface DigestOutcome {
+  problem: string | null;
+  readSucceeded: boolean;
+}
+
+/** Read Toddle and send the digest for `due`. The slot is recorded or marked handled on every path. */
+async function runDigest(
+  stateManager: StateManager,
+  reader: ToddleReader,
+  due: Slot,
+  now: Date,
+  timeoutMs: number,
+): Promise<DigestOutcome> {
+  const config = getConfig();
+  const logger = getLogger();
   const { slot } = due;
 
   let reason: FailureReason;
+  let readSucceeded = false;
   try {
     const signal = AbortSignal.timeout(timeoutMs);
     const { assignments, sessionExpiresAt } = await untilAborted(reader.readAssignments(signal), signal);
@@ -94,6 +133,7 @@ export async function runToddleDigest(
     if (!digest.ok) {
       reason = digest.reason;
     } else {
+      readSucceeded = true;
       // `undefined` marks a failed send. The message may or may not have reached the parent;
       // either way this slot is done: a second, differently numbered digest would be worse
       // than a missing one.
@@ -114,22 +154,115 @@ export async function runToddleDigest(
           logger.error({ error }, 'Toddle digest sent but not saved');
           markSlotHandled(stateManager, slot);
           await alert("⚠️ kid-cal: The Toddle digest went out, but I couldn't save it, so replies to it won't be understood.");
-          return 'Toddle digest sent but not saved';
+          return { problem: 'Toddle digest sent but not saved', readSucceeded };
         }
         logger.info({ slot, hour: due.hour, flagged: digest.numbers.length }, 'Toddle digest sent');
         await warnIfSessionExpiring(sessionExpiresAt, now, config.TIMEZONE);
-        return null;
+        return { problem: null, readSucceeded };
       }
     }
   } catch (error) {
-    reason = error instanceof ToddleError ? error.code : 'unknown';
-    // Only the code and name are logged: anything else may carry tokens or the child's data.
-    logger.error({ reason, errorName: error instanceof Error ? error.name : typeof error }, 'Toddle digest run failed');
+    reason = logFailure(error, 'Toddle digest run failed');
   }
 
   markSlotHandled(stateManager, slot);
   await alert(`⚠️ kid-cal: No Toddle digest this time — ${FAILURE_TEXT[reason]}. I'll try again at the next scheduled digest.`);
-  return `Toddle digest failed (${reason})`;
+  return { problem: `Toddle digest failed (${reason})`, readSucceeded };
+}
+
+/**
+ * Announce grades released since the last announcement. Returns a health-check problem, or null.
+ * Never throws.
+ *
+ * The first run, and any run after GRADE_SCHEME changes, records every grade silently instead.
+ * Fingerprints are recorded only for message parts that were sent, so an unsent grade is
+ * announced at the next read (it may then repeat, which beats losing it). A failed read alerts
+ * once per outage; the health check reports every one.
+ */
+async function runGradeCheck(
+  stateManager: StateManager,
+  reader: ToddleReader,
+  now: Date,
+  timeoutMs: number,
+): Promise<string | null> {
+  const logger = getLogger();
+  const started = Date.now();
+  let grades: ToddleGrade[];
+  try {
+    const signal = AbortSignal.timeout(timeoutMs);
+    grades = await untilAborted(reader.readGrades(signal), signal);
+  } catch (error) {
+    return reportGradeReadFailure(stateManager, error);
+  }
+  // Counts only: the grades themselves never reach the log.
+  logger.info({ graded: grades.length, elapsedMs: Date.now() - started }, 'Toddle grades read');
+
+  // From here on Toddle has answered; a failure is kid-cal's own (the database), not a read outage.
+  try {
+    if (stateManager.isToddleGradeReadFailing()) {
+      stateManager.setToddleGradeReadFailing(false);
+      await alert('✅ kid-cal: Toddle grades are being checked again.');
+    }
+
+    const at = now.toISOString();
+    if (stateManager.getToddleGradeScheme() !== GRADE_SCHEME) {
+      stateManager.baselineToddleGrades(
+        grades.map((g) => ({ toddleId: g.toddleId, fingerprint: gradeFingerprint(g) })), GRADE_SCHEME, at,
+      );
+      logger.info({ graded: grades.length }, 'Toddle grades recorded as baseline');
+      return null;
+    }
+
+    const changes = diffGrades(grades, stateManager.getToddleGradeFingerprints());
+    for (const message of buildGradeMessages(changes)) {
+      const sent = await sendNotification(message.text).then(() => true, () => false);
+      // Telegram is the alert channel too, so a failed send is only reported to the health check.
+      if (!sent) return 'Toddle grades message not sent';
+      try {
+        stateManager.recordToddleGrades(
+          message.changes.map(({ grade, fingerprint }) => ({ toddleId: grade.toddleId, fingerprint })), at,
+        );
+      } catch (error) {
+        // The parent has these grades; they may only come again next time. Say exactly that.
+        logger.error({ error }, 'Toddle grades sent but not saved');
+        await alert("⚠️ kid-cal: Toddle grades went out, but I couldn't save that, so they may be sent again next time.");
+        return 'Toddle grades sent but not saved';
+      }
+    }
+    if (changes.length > 0) logger.info({ announced: changes.length }, 'Toddle grades sent');
+    return null;
+  } catch (error) {
+    logger.error({ error }, 'Toddle grade check failed after reading');
+    return 'Toddle grade check failed (state)';
+  }
+}
+
+/**
+ * A failed grade read: alerts once per outage (the health check reports every one). Never throws.
+ */
+async function reportGradeReadFailure(stateManager: StateManager, error: unknown): Promise<string> {
+  const reason = logFailure(error, 'Toddle grade check failed');
+  let alreadyReported = false;
+  try {
+    alreadyReported = stateManager.isToddleGradeReadFailing();
+    if (!alreadyReported) stateManager.setToddleGradeReadFailing(true);
+  } catch (stateError) {
+    getLogger().error({ error: stateError }, 'Failed to record Toddle grade outage');
+  }
+  if (!alreadyReported) {
+    await alert(`⚠️ kid-cal: Couldn't check Toddle grades — ${FAILURE_TEXT[reason]}. The digest is unaffected; I'll keep trying at each digest and tell you when grades are back.`);
+  }
+  return `Toddle grade check failed (${reason})`;
+}
+
+/**
+ * Log a failed Toddle step and return why it failed. Only the code and the error's name are
+ * logged: anything else may carry the token, the child's assignments or their grades.
+ */
+function logFailure(error: unknown, message: string): FailureReason {
+  const reason: FailureReason = error instanceof ToddleError ? error.code : 'unknown';
+  getLogger().error({ reason, errorName: error instanceof Error ? error.name : typeof error }, message);
+  return reason;
 }
 
 /** Mark the slot done so it is not retried. Never throws: a slot that stays open retries next cycle. */

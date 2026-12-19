@@ -1,0 +1,267 @@
+{
+  "data": {
+    "node": {
+      "id": "1001",
+      "__typename": "FamilyMember",
+      "tasks": {
+        "pageInfo": {
+          "hasNextPage": false,
+          "endCursor": "end"
+        },
+        "edges": [
+          {
+            "itemType": "STUDENT_ASSIGNMENT",
+            "item": {
+              "__typename": "StudentAssignment",
+              "id": "g-4",
+              "status": "EVALUATED",
+              "submissions": {
+                "edges": [
+                  {
+                    "evaluations": {
+                      "isEvaluated": true,
+                      "isSharedWithStudent": true,
+                      "evaluatedAt": "2026-12-16T14:00:00.000Z",
+                      "ibPYPElementRatings": [],
+                      "elementRemarks": []
+                    }
+                  }
+                ]
+              },
+              "assignment": {
+                "course": {
+                  "title": "Design 7"
+                },
+                "content": {
+                  "__typename": "Assessment",
+                  "title": {
+                    "value": "Workshop safety checklist"
+                  },
+                  "templateId": "myp_le",
+                  "fields": []
+                }
+              }
+            }
+          },
+          {
+            "itemType": "STUDENT_ASSIGNMENT",
+            "item": {
+              "__typename": "StudentAssignment",
+              "id": "g-5",
+              "status": "EVALUATED",
+              "submissions": {
+                "edges": [
+                  {
+                    "evaluations": {
+                      "isEvaluated": true,
+                      "isSharedWithStudent": true,
+                      "evaluatedAt": "2026-12-16T14:00:00.000Z",
+                      "ibPYPElementRatings": [
+                        {
+                          "ibPYPElementId": "obj-d",
+                          "ibPYPElementType": "MYP_OBJECTIVES",
+                          "value": null,
+                          "isDeleted": true,
+                          "academicCriteriaValue": {
+                            "label": "3"
+                          }
+                        },
+                        {
+                          "ibPYPElementId": "obj-d",
+                          "ibPYPElementType": "MYP_OBJECTIVES",
+                          "value": null,
+                          "isDeleted": false,
+                          "academicCriteriaValue": {
+                            "label": "4"
+                          }
+                        }
+                      ],
+                      "elementRemarks": []
+                    }
+                  }
+                ]
+              },
+              "assignment": {
+                "course": {
+                  "title": "Visual Arts 7"
+                },
+                "content": {
+                  "__typename": "Assessment",
+                  "title": {
+                    "value": "Portrait sketch"
+                  },
+                  "templateId": "myp_smt_assessment",
+                  "fields": [
+                    {
+                      "resolvedMinimalTree": {
+                        "__typename": "ResolvedFieldPlannerElementSet",
+                        "nodes": [
+                          {
+                            "id": "obj-d",
+                            "label": "Objective D: Responding"
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "itemType": "STUDENT_ASSIGNMENT",
+            "item": {
+              "__typename": "StudentAssignment",
+              "id": "g-6",
+              "status": "TURNED_IN",
+              "submissions": {
+                "edges": [
+                  {
+                    "evaluations": {
+                      "isEvaluated": false,
+                      "isSharedWithStudent": false,
+                      "evaluatedAt": null,
+                      "ibPYPElementRatings": [],
+                      "elementRemarks": []
+                    }
+                  }
+                ]
+              },
+              "assignment": {
+                "course": {
+                  "title": "English 7"
+                },
+                "content": {
+                  "__typename": "Assessment",
+                  "title": {
+                    "value": "Book review"
+                  },
+                  "templateId": "myp_smt_assessment",
+                  "fields": []
+                }
+              }
+            }
+          },
+          {
+            "itemType": "STUDENT_ASSIGNMENT",
+            "item": {
+              "__typename": "StudentAssignment",
+              "id": "g-7",
+              "status": "EVALUATED",
+              "submissions": {
+                "edges": [
+                  {
+                    "evaluations": {
+                      "isEvaluated": true,
+                      "isSharedWithStudent": true,
+                      "evaluatedAt": "2026-12-16T14:00:00.000Z",
+                      "ibPYPElementRatings": [
+                        {
+                          "ibPYPElementId": "obj-a2",
+                          "ibPYPElementType": "MYP_OBJECTIVES",
+                          "value": null,
+                          "isDeleted": false,
+                          "academicCriteriaValue": {
+                            "label": "8"
+                          }
+                        }
+                      ],
+                      "elementRemarks": []
+                    }
+                  }
+                ]
+              },
+              "assignment": {
+                "course": {
+                  "title": "Individuals and Societies 7"
+                },
+                "content": {
+                  "__typename": "AssignmentResource",
+                  "label": "Map skills worksheet"
+                }
+              }
+            }
+          },
+          {
+            "itemType": "STUDENT_ASSIGNMENT",
+            "item": {
+              "__typename": "StudentAssignment",
+              "id": "g-8",
+              "status": "EVALUATED",
+              "submissions": {
+                "edges": [
+                  {
+                    "evaluations": {
+                      "isEvaluated": true,
+                      "isSharedWithStudent": true,
+                      "evaluatedAt": "2026-12-15T14:00:00.000Z",
+                      "ibPYPElementRatings": [
+                        {
+                          "ibPYPElementId": "obj-b8",
+                          "ibPYPElementType": "MYP_OBJECTIVES",
+                          "value": null,
+                          "isDeleted": false,
+                          "academicCriteriaValue": {
+                            "label": "5"
+                          }
+                        }
+                      ],
+                      "elementRemarks": [
+                        {
+                          "message": "<p>Good structure.</p>",
+                          "isDeleted": false
+                        },
+                        {
+                          "message": "Withdrawn remark.",
+                          "isDeleted": true
+                        },
+                        {
+                          "message": "Cite one more source.",
+                          "isDeleted": false
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "evaluations": {
+                      "isEvaluated": false,
+                      "isSharedWithStudent": false,
+                      "evaluatedAt": null,
+                      "ibPYPElementRatings": [],
+                      "elementRemarks": []
+                    }
+                  }
+                ]
+              },
+              "assignment": {
+                "course": {
+                  "title": "Language Acquisition 7"
+                },
+                "content": {
+                  "__typename": "Assessment",
+                  "title": {
+                    "value": "Resubmitted letter"
+                  },
+                  "templateId": "myp_smt_assessment",
+                  "fields": [
+                    {
+                      "resolvedMinimalTree": {
+                        "__typename": "ResolvedFieldPlannerElementSet",
+                        "nodes": [
+                          {
+                            "id": "obj-b8",
+                            "label": "Criterion B: Reading"
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}
