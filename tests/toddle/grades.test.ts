@@ -49,8 +49,8 @@ describe('diffGrades', () => {
     ]);
 
     expect(diffGrades([same, changed, fresh], stored)).toEqual([
-      { grade: changed, updated: true },
-      { grade: fresh, updated: false },
+      { grade: changed, fingerprint: gradeFingerprint(changed), updated: true },
+      { grade: fresh, fingerprint: gradeFingerprint(fresh), updated: false },
     ]);
   });
 
@@ -61,17 +61,20 @@ describe('diffGrades', () => {
 });
 
 describe('buildGradeMessages', () => {
+  const change = (g: ToddleGrade, updated = false) => ({ grade: g, fingerprint: gradeFingerprint(g), updated });
+  const ids = (m: { changes: { grade: ToddleGrade }[] }) => m.changes.map((c) => c.grade.toddleId);
+
   it('lists class, title, levels and the comment', () => {
-    const [message] = buildGradeMessages([{ grade: grade(), updated: false }]);
+    const [message] = buildGradeMessages([change(grade())]);
 
     expect(message.text).toBe('📝 Toddle — Newly graded\n\nSciences 7\n • Unit 2 test: forces — B 6 · C 7\n   “Clear method. Check your units.”');
-    expect(message.toddleIds).toEqual(['g1']);
+    expect(ids(message)).toEqual(['g1']);
   });
 
   it('marks updated items and says when Toddle shows no level or comment', () => {
     const [message] = buildGradeMessages([
-      { grade: grade({ toddleId: 'a', title: 'Essay', className: 'English 7', criteria: [{ label: 'A', level: '6' }], comment: null }), updated: true },
-      { grade: grade({ toddleId: 'b', title: 'Safety checklist', className: 'Design 7', criteria: [], comment: null }), updated: false },
+      change(grade({ toddleId: 'a', title: 'Essay', className: 'English 7', criteria: [{ label: 'A', level: '6' }], comment: null }), true),
+      change(grade({ toddleId: 'b', title: 'Safety checklist', className: 'Design 7', criteria: [], comment: null })),
     ]);
 
     expect(message.text).toContain(' • Essay — A 6 (updated)');
@@ -80,20 +83,20 @@ describe('buildGradeMessages', () => {
 
   it('groups items by class, classes in alphabetical order', () => {
     const [message] = buildGradeMessages([
-      { grade: grade({ toddleId: 'a', className: 'Sciences 7', title: 'Test' }), updated: false },
-      { grade: grade({ toddleId: 'b', className: 'English 7', title: 'Essay' }), updated: false },
-      { grade: grade({ toddleId: 'c', className: 'Sciences 7', title: 'Lab' }), updated: false },
+      change(grade({ toddleId: 'a', className: 'Sciences 7', title: 'Test' })),
+      change(grade({ toddleId: 'b', className: 'English 7', title: 'Essay' })),
+      change(grade({ toddleId: 'c', className: 'Sciences 7', title: 'Lab' })),
     ]);
 
     const lines = message.text.split('\n');
     expect(lines.indexOf('English 7')).toBeLessThan(lines.indexOf('Sciences 7'));
     expect(message.text.match(/Sciences 7/g)).toHaveLength(1);
-    expect(message.toddleIds).toEqual(['b', 'a', 'c']);
+    expect(ids(message)).toEqual(['b', 'a', 'c']);
   });
 
   it('shortens a long comment on a word boundary', () => {
     const long = 'word '.repeat(100).trim();
-    const [message] = buildGradeMessages([{ grade: grade({ comment: long }), updated: false }]);
+    const [message] = buildGradeMessages([change(grade({ comment: long }))]);
 
     const shown = /“(.*)”/.exec(message.text)![1];
     expect(shown.length).toBeLessThanOrEqual(301);
@@ -105,16 +108,14 @@ describe('buildGradeMessages', () => {
   });
 
   it('splits a long announcement into parts under the Telegram limit, each item exactly once', () => {
-    const changes = Array.from({ length: 40 }, (_, i) => ({
-      grade: grade({ toddleId: `g${i}`, className: `Class ${i % 3}`, title: `Assignment ${i}`, comment: 'x'.repeat(250) }),
-      updated: false,
-    }));
+    const changes = Array.from({ length: 40 }, (_, i) =>
+      change(grade({ toddleId: `g${i}`, className: `Class ${i % 3}`, title: `Assignment ${i}`, comment: 'x'.repeat(250) })));
 
     const messages = buildGradeMessages(changes);
 
     expect(messages.length).toBeGreaterThan(1);
     for (const m of messages) expect(m.text.length).toBeLessThanOrEqual(TELEGRAM_MAX_LENGTH);
     expect(messages.slice(1).every((m) => m.text.startsWith('📝 Toddle — Newly graded (continued)'))).toBe(true);
-    expect(messages.flatMap((m) => m.toddleIds).sort()).toEqual(changes.map((c) => c.grade.toddleId).sort());
+    expect(messages.flatMap(ids).sort()).toEqual(changes.map((c) => c.grade.toddleId).sort());
   });
 });

@@ -40,7 +40,12 @@ const CHILDREN_QUERY = `query getMergedChildren($id: ID!, $type: ENTITY_TYPE_ENU
   }
 }`;
 
-const TASKS_QUERY = `query getStudentTasks($userId: ID!, $studentIds: [ID!], $filters: TaskFilter, $first: Int, $after: String, $type: ENTITY_TYPE_ENUM!) {
+/**
+ * The parent's To-dos list, one page at a time, asking `itemFields` of each StudentAssignment.
+ * The digest and the grade read each send their own copy, so a field Toddle rejects fails one only.
+ */
+function tasksQuery(itemFields: string): string {
+  return `query getStudentTasks($userId: ID!, $studentIds: [ID!], $filters: TaskFilter, $first: Int, $after: String, $type: ENTITY_TYPE_ENUM!) {
   node(id: $userId, type: $type) {
     id
     ... on FamilyMember {
@@ -51,6 +56,17 @@ const TASKS_QUERY = `query getStudentTasks($userId: ID!, $studentIds: [ID!], $fi
           item {
             id
             ... on StudentAssignment {
+${itemFields}
+            }
+          }
+        }
+      }
+    }
+  }
+}`;
+}
+
+const TASKS_QUERY = tasksQuery(`
               status
               assignment {
                 deadline
@@ -60,33 +76,14 @@ const TASKS_QUERY = `query getStudentTasks($userId: ID!, $studentIds: [ID!], $fi
                   ... on Assessment { title { value } }
                   ... on AssignmentResource { label }
                 }
-              }
-            }
-          }
-        }
-      }
-    }
-  }
-}`;
+              }`);
 
 /*
- * The same To-dos list, completed work only, with each item's evaluation. Toddle's own pages load
- * grades one assignment at a time; asking for them on this list costs one request per page instead.
- * Kept apart from TASKS_QUERY so a change to grade fields fails the grade read, never the digest.
- * Objective levels (1–8) are ratings whose element id names one of the assessment's objectives.
+ * Completed work with each item's evaluation. Toddle's own pages load grades one assignment at a
+ * time; asking for them on this list costs one request per page instead. Objective levels (1–8)
+ * are ratings whose element id names one of the assessment's objectives.
  */
-const GRADES_QUERY = `query getStudentTasks($userId: ID!, $studentIds: [ID!], $filters: TaskFilter, $first: Int, $after: String, $type: ENTITY_TYPE_ENUM!) {
-  node(id: $userId, type: $type) {
-    id
-    ... on FamilyMember {
-      tasks(filters: $filters, first: $first, after: $after, studentIds: $studentIds) {
-        pageInfo { hasNextPage endCursor }
-        edges {
-          itemType
-          item {
-            id
-            ... on StudentAssignment {
-              status
+const GRADES_QUERY = tasksQuery(`
               submissions {
                 edges {
                   evaluations {
@@ -108,14 +105,7 @@ const GRADES_QUERY = `query getStudentTasks($userId: ID!, $studentIds: [ID!], $f
                   }
                   ... on AssignmentResource { label }
                 }
-              }
-            }
-          }
-        }
-      }
-    }
-  }
-}`;
+              }`);
 
 const childrenSchema = z.object({
   node: z.object({
@@ -132,79 +122,71 @@ const childrenSchema = z.object({
   }),
 });
 
-const tasksSchema = z.object({
-  node: z.object({
-    tasks: z.object({
-      pageInfo: z.object({ hasNextPage: z.boolean(), endCursor: z.string().nullable() }),
-      edges: z.array(z.object({
-        itemType: z.string(),
-        item: z.object({
-          id: z.string(),
-          status: z.string().nullish(),
-          assignment: z.object({
-            deadline: z.string().nullish(),
-            isStudentSubmissionEnabled: z.boolean().nullish(),
-            course: z.object({ title: z.string().nullish() }).nullish(),
-            content: z.object({
-              title: z.object({ value: z.string().nullish() }).nullish(),
-              label: z.string().nullish(),
-            }).nullish(),
-          }).nullish(),
-        }).nullable(),
-      })),
+/** One page of the To-dos list, with `item` holding whatever the query asked of each assignment. */
+function taskPageSchema<T extends z.ZodTypeAny>(item: T) {
+  return z.object({
+    node: z.object({
+      tasks: z.object({
+        pageInfo: z.object({ hasNextPage: z.boolean(), endCursor: z.string().nullable() }),
+        edges: z.array(z.object({ itemType: z.string(), item: item.nullable() })),
+      }),
     }),
-  }),
-});
+  });
+}
 
-const gradesSchema = z.object({
-  node: z.object({
-    tasks: z.object({
-      pageInfo: z.object({ hasNextPage: z.boolean(), endCursor: z.string().nullable() }),
-      edges: z.array(z.object({
-        itemType: z.string(),
-        item: z.object({
-          id: z.string(),
-          submissions: z.object({
-            edges: z.array(z.object({
-              evaluations: z.object({
-                isEvaluated: z.boolean().nullish(),
-                isSharedWithStudent: z.boolean().nullish(),
-                ibPYPElementRatings: z.array(z.object({
-                  ibPYPElementId: z.string().nullish(),
-                  ibPYPElementType: z.string().nullish(),
-                  value: z.string().nullish(),
-                  isDeleted: z.boolean().nullish(),
-                  academicCriteriaValue: z.object({ label: z.string().nullish() }).nullish(),
-                })).nullish(),
-                elementRemarks: z.array(z.object({
-                  message: z.string().nullish(),
-                  isDeleted: z.boolean().nullish(),
-                })).nullish(),
-              }).nullish(),
-            })),
-          }).nullish(),
-          assignment: z.object({
-            course: z.object({ title: z.string().nullish() }).nullish(),
-            content: z.object({
-              title: z.object({ value: z.string().nullish() }).nullish(),
-              label: z.string().nullish(),
-              fields: z.array(z.object({
-                resolvedMinimalTree: z.object({
-                  nodes: z.array(z.object({ id: z.string(), label: z.string().nullish() })).nullish(),
-                }).nullish(),
-              })).nullish(),
-            }).nullish(),
-          }).nullish(),
-        }).nullable(),
-      })),
-    }),
-  }),
-});
+const tasksSchema = taskPageSchema(z.object({
+  id: z.string(),
+  status: z.string().nullish(),
+  assignment: z.object({
+    deadline: z.string().nullish(),
+    isStudentSubmissionEnabled: z.boolean().nullish(),
+    course: z.object({ title: z.string().nullish() }).nullish(),
+    content: z.object({
+      title: z.object({ value: z.string().nullish() }).nullish(),
+      label: z.string().nullish(),
+    }).nullish(),
+  }).nullish(),
+}));
+
+const gradesSchema = taskPageSchema(z.object({
+  id: z.string(),
+  submissions: z.object({
+    edges: z.array(z.object({
+      evaluations: z.object({
+        isEvaluated: z.boolean().nullish(),
+        isSharedWithStudent: z.boolean().nullish(),
+        ibPYPElementRatings: z.array(z.object({
+          ibPYPElementId: z.string().nullish(),
+          ibPYPElementType: z.string().nullish(),
+          value: z.string().nullish(),
+          isDeleted: z.boolean().nullish(),
+          academicCriteriaValue: z.object({ label: z.string().nullish() }).nullish(),
+        })).nullish(),
+        elementRemarks: z.array(z.object({
+          message: z.string().nullish(),
+          isDeleted: z.boolean().nullish(),
+        })).nullish(),
+      }).nullish(),
+    })),
+  }).nullish(),
+  assignment: z.object({
+    course: z.object({ title: z.string().nullish() }).nullish(),
+    content: z.object({
+      title: z.object({ value: z.string().nullish() }).nullish(),
+      label: z.string().nullish(),
+      fields: z.array(z.object({
+        resolvedMinimalTree: z.object({
+          nodes: z.array(z.object({ id: z.string(), label: z.string().nullish() })).nullish(),
+        }).nullish(),
+      })).nullish(),
+    }).nullish(),
+  }).nullish(),
+}));
 
 type TaskEdge = z.infer<typeof tasksSchema>['node']['tasks']['edges'][number];
 type GradeEdge = z.infer<typeof gradesSchema>['node']['tasks']['edges'][number];
 
-/** One page of the To-dos list, whatever fields a query asks for on each item. */
+/** A page as `readTasks` needs it, whatever each query asks of the items. */
 interface TaskPage<E> {
   node: { tasks: { pageInfo: { hasNextPage: boolean; endCursor: string | null }; edges: E[] } };
 }

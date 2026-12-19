@@ -15,16 +15,17 @@ const COMMENT_LIMIT = 300;
 const HEADER = '📝 Toddle — Newly graded';
 const CONTINUED = `${HEADER} (continued)`;
 
-/** A grade to announce, and whether it was announced before with different levels or comment. */
+/** A grade to announce, its fingerprint, and whether it was announced before with different levels or comment. */
 export interface GradeChange {
   grade: ToddleGrade;
+  fingerprint: string;
   updated: boolean;
 }
 
-/** One Telegram message's text and the items it carries, so only sent items are recorded. */
+/** One Telegram message's text and the changes it carries, so only sent ones are recorded. */
 export interface GradeMessage {
   text: string;
-  toddleIds: string[];
+  changes: GradeChange[];
 }
 
 /**
@@ -41,8 +42,8 @@ export function diffGrades(grades: ToddleGrade[], announced: Map<string, string>
   const changes: GradeChange[] = [];
   for (const grade of grades) {
     const previous = announced.get(grade.toddleId);
-    if (previous === undefined) changes.push({ grade, updated: false });
-    else if (previous !== gradeFingerprint(grade)) changes.push({ grade, updated: true });
+    const fingerprint = gradeFingerprint(grade);
+    if (previous !== fingerprint) changes.push({ grade, fingerprint, updated: previous !== undefined });
   }
   return changes;
 }
@@ -56,9 +57,7 @@ function shorten(text: string): string {
 
 function itemLines({ grade, updated }: GradeChange): string {
   const levels = grade.criteria.map((c) => `${c.label} ${c.level}`).join(' · ');
-  let summary: string;
-  if (levels) summary = levels;
-  else summary = grade.comment ? 'graded' : 'graded, no level or comment shown';
+  const summary = levels || (grade.comment ? 'graded' : 'graded, no level or comment shown');
   const line = ` • ${grade.title} — ${summary}${updated ? ' (updated)' : ''}`;
   return grade.comment ? `${line}\n   “${shorten(grade.comment)}”` : line;
 }
@@ -68,36 +67,31 @@ function itemLines({ grade, updated }: GradeChange): string {
  * when it would pass Telegram's limit; each part repeats the header and its class headings.
  */
 export function buildGradeMessages(changes: GradeChange[]): GradeMessage[] {
-  const byClass = new Map<string, GradeChange[]>();
-  for (const change of changes) {
-    const list = byClass.get(change.grade.className) ?? [];
-    list.push(change);
-    byClass.set(change.grade.className, list);
-  }
+  // A stable sort: classes in alphabetical order, read order kept within each class.
+  const byClass = [...changes].sort((a, b) => a.grade.className.localeCompare(b.grade.className));
 
   const messages: GradeMessage[] = [];
   let text = '';
-  let toddleIds: string[] = [];
+  let carried: GradeChange[] = [];
   let currentClass: string | null = null;
 
-  for (const className of [...byClass.keys()].sort((a, b) => a.localeCompare(b))) {
-    for (const change of byClass.get(className)!) {
-      const lines = itemLines(change);
-      const withHeading = `\n\n${className}\n${lines}`;
-      let addition = currentClass === className && text ? `\n${lines}` : withHeading;
+  for (const change of byClass) {
+    const { className } = change.grade;
+    const lines = itemLines(change);
+    const withHeading = `\n\n${className}\n${lines}`;
+    let addition = currentClass === className && text ? `\n${lines}` : withHeading;
 
-      if (text && text.length + addition.length > TELEGRAM_MAX_LENGTH) {
-        messages.push({ text, toddleIds });
-        text = '';
-        toddleIds = [];
-        addition = withHeading;
-      }
-      if (!text) text = messages.length === 0 ? HEADER : CONTINUED;
-      text += addition;
-      toddleIds.push(change.grade.toddleId);
-      currentClass = className;
+    if (text && text.length + addition.length > TELEGRAM_MAX_LENGTH) {
+      messages.push({ text, changes: carried });
+      text = '';
+      carried = [];
+      addition = withHeading;
     }
+    if (!text) text = messages.length === 0 ? HEADER : CONTINUED;
+    text += addition;
+    carried.push(change);
+    currentClass = className;
   }
-  if (text) messages.push({ text, toddleIds });
+  if (text) messages.push({ text, changes: carried });
   return messages;
 }

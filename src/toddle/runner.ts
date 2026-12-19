@@ -161,9 +161,7 @@ async function runDigest(
       }
     }
   } catch (error) {
-    reason = error instanceof ToddleError ? error.code : 'unknown';
-    // Only the code and name are logged: anything else may carry tokens or the child's data.
-    logger.error({ reason, errorName: error instanceof Error ? error.name : typeof error }, 'Toddle digest run failed');
+    reason = logFailure(error, 'Toddle digest run failed');
   }
 
   markSlotHandled(stateManager, slot);
@@ -206,37 +204,40 @@ async function runGradeCheck(
     }
 
     const changes = diffGrades(grades, stateManager.getToddleGradeFingerprints());
-    const fingerprints = new Map(changes.map(({ grade }) => [grade.toddleId, gradeFingerprint(grade)]));
     for (const message of buildGradeMessages(changes)) {
       const sent = await sendNotification(message.text).then(() => true, () => false);
       // Telegram is the alert channel too, so a failed send is only reported to the health check.
       if (!sent) return 'Toddle grades message not sent';
       stateManager.recordToddleGrades(
-        message.toddleIds.map((toddleId) => ({ toddleId, fingerprint: fingerprints.get(toddleId)! })), at,
+        message.changes.map(({ grade, fingerprint }) => ({ toddleId: grade.toddleId, fingerprint })), at,
       );
     }
     if (changes.length > 0) logger.info({ announced: changes.length }, 'Toddle grades sent');
     return null;
   } catch (error) {
-    const reason: FailureReason = error instanceof ToddleError ? error.code : 'unknown';
-    // Only the code and name: anything else may carry the child's grades.
-    logger.error({ reason, errorName: error instanceof Error ? error.name : typeof error }, 'Toddle grade check failed');
-    if (!isGradeOutageKnown(stateManager)) {
+    const reason = logFailure(error, 'Toddle grade check failed');
+    let alreadyReported = false;
+    try {
+      alreadyReported = stateManager.isToddleGradeReadFailing();
+      if (!alreadyReported) stateManager.setToddleGradeReadFailing(true);
+    } catch (stateError) {
+      logger.error({ error: stateError }, 'Failed to record Toddle grade outage');
+    }
+    if (!alreadyReported) {
       await alert(`⚠️ kid-cal: Couldn't check Toddle grades — ${FAILURE_TEXT[reason]}. The digest is unaffected; I'll keep trying at each digest and tell you when grades are back.`);
     }
     return `Toddle grade check failed (${reason})`;
   }
 }
 
-/** Whether this grade outage was already reported; marks it reported if not. Never throws. */
-function isGradeOutageKnown(stateManager: StateManager): boolean {
-  try {
-    if (stateManager.isToddleGradeReadFailing()) return true;
-    stateManager.setToddleGradeReadFailing(true);
-  } catch (error) {
-    getLogger().error({ error }, 'Failed to record Toddle grade outage');
-  }
-  return false;
+/**
+ * Log a failed Toddle step and return why it failed. Only the code and the error's name are
+ * logged: anything else may carry the token, the child's assignments or their grades.
+ */
+function logFailure(error: unknown, message: string): FailureReason {
+  const reason: FailureReason = error instanceof ToddleError ? error.code : 'unknown';
+  getLogger().error({ reason, errorName: error instanceof Error ? error.name : typeof error }, message);
+  return reason;
 }
 
 /** Mark the slot done so it is not retried. Never throws: a slot that stays open retries next cycle. */
