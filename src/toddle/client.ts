@@ -289,7 +289,11 @@ export class ToddleClient implements ToddleReader {
 
       const { edges: pageEdges, pageInfo } = data.node.tasks;
       edges.push(...pageEdges);
-      if (!pageInfo.hasNextPage) return edges;
+      if (!pageInfo.hasNextPage) {
+        // Counts only, to size the time limits as the school year's work piles up.
+        getLogger().info({ completionStatus, pages: page + 1, items: edges.length }, 'Toddle tasks read');
+        return edges;
+      }
       if (!pageInfo.endCursor || pageInfo.endCursor === after) throw new ToddleError('unexpected_response');
       after = pageInfo.endCursor;
     }

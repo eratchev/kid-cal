@@ -178,7 +178,8 @@ setup records every existing grade without sending anything, so only new grades 
 
 Grades are read separately from the digest, so a grade problem never costs you the digest. A
 failed grade check alerts once — not every slot — fails the health check each time, and sends
-one line when grades are back. kid-cal never writes grades or comments to its log. To spot
+one line when grades are back. If grades go out but can't be saved, you're told they may come
+again. kid-cal never writes grades or comments to its log. To spot
 changes it stores a hash of each grade it has sent; with levels running only 1–8, a grade without
 a comment can be worked out from its hash, so keep `kid-cal.db` as private as the grades.
 

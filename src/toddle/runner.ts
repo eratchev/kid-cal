@@ -35,10 +35,11 @@ const SESSION_EXPIRY_WARNING_MS = 14 * 24 * 60 * 60 * 1000;
 const TODDLE_STEP_TIMEOUT_MS = 4 * 60 * 1000;
 
 /**
- * Upper bound on the grade check, which runs after the digest in the same slot: the worst case
- * per slot is both limits, before the next email poll.
+ * Upper bound on the grade read, which runs after the digest in the same slot: the worst case
+ * per slot is both limits, before the next email poll. The read pages through all completed
+ * work, which grows over the school year; the logged `elapsedMs` shows how close it gets.
  */
-const GRADE_STEP_TIMEOUT_MS = 60 * 1000;
+const GRADE_STEP_TIMEOUT_MS = 3 * 60 * 1000;
 
 type FailureReason = ToddleErrorCode | 'empty_read' | 'send_failed' | 'unknown';
 
@@ -185,10 +186,19 @@ async function runGradeCheck(
   timeoutMs: number,
 ): Promise<string | null> {
   const logger = getLogger();
+  const started = Date.now();
+  let grades: ToddleGrade[];
   try {
     const signal = AbortSignal.timeout(timeoutMs);
-    const grades = await untilAborted(reader.readGrades(signal), signal);
+    grades = await untilAborted(reader.readGrades(signal), signal);
+  } catch (error) {
+    return reportGradeReadFailure(stateManager, error);
+  }
+  // Counts only: the grades themselves never reach the log.
+  logger.info({ graded: grades.length, elapsedMs: Date.now() - started }, 'Toddle grades read');
 
+  // From here on Toddle has answered; a failure is kid-cal's own (the database), not a read outage.
+  try {
     if (stateManager.isToddleGradeReadFailing()) {
       stateManager.setToddleGradeReadFailing(false);
       await alert('✅ kid-cal: Toddle grades are being checked again.');
@@ -208,26 +218,41 @@ async function runGradeCheck(
       const sent = await sendNotification(message.text).then(() => true, () => false);
       // Telegram is the alert channel too, so a failed send is only reported to the health check.
       if (!sent) return 'Toddle grades message not sent';
-      stateManager.recordToddleGrades(
-        message.changes.map(({ grade, fingerprint }) => ({ toddleId: grade.toddleId, fingerprint })), at,
-      );
+      try {
+        stateManager.recordToddleGrades(
+          message.changes.map(({ grade, fingerprint }) => ({ toddleId: grade.toddleId, fingerprint })), at,
+        );
+      } catch (error) {
+        // The parent has these grades; they may only come again next time. Say exactly that.
+        logger.error({ error }, 'Toddle grades sent but not saved');
+        await alert("⚠️ kid-cal: Toddle grades went out, but I couldn't save that, so they may be sent again next time.");
+        return 'Toddle grades sent but not saved';
+      }
     }
     if (changes.length > 0) logger.info({ announced: changes.length }, 'Toddle grades sent');
     return null;
   } catch (error) {
-    const reason = logFailure(error, 'Toddle grade check failed');
-    let alreadyReported = false;
-    try {
-      alreadyReported = stateManager.isToddleGradeReadFailing();
-      if (!alreadyReported) stateManager.setToddleGradeReadFailing(true);
-    } catch (stateError) {
-      logger.error({ error: stateError }, 'Failed to record Toddle grade outage');
-    }
-    if (!alreadyReported) {
-      await alert(`⚠️ kid-cal: Couldn't check Toddle grades — ${FAILURE_TEXT[reason]}. The digest is unaffected; I'll keep trying at each digest and tell you when grades are back.`);
-    }
-    return `Toddle grade check failed (${reason})`;
+    logger.error({ error }, 'Toddle grade check failed after reading');
+    return 'Toddle grade check failed (state)';
   }
+}
+
+/**
+ * A failed grade read: alerts once per outage (the health check reports every one). Never throws.
+ */
+async function reportGradeReadFailure(stateManager: StateManager, error: unknown): Promise<string> {
+  const reason = logFailure(error, 'Toddle grade check failed');
+  let alreadyReported = false;
+  try {
+    alreadyReported = stateManager.isToddleGradeReadFailing();
+    if (!alreadyReported) stateManager.setToddleGradeReadFailing(true);
+  } catch (stateError) {
+    getLogger().error({ error: stateError }, 'Failed to record Toddle grade outage');
+  }
+  if (!alreadyReported) {
+    await alert(`⚠️ kid-cal: Couldn't check Toddle grades — ${FAILURE_TEXT[reason]}. The digest is unaffected; I'll keep trying at each digest and tell you when grades are back.`);
+  }
+  return `Toddle grade check failed (${reason})`;
 }
 
 /**

@@ -360,5 +360,41 @@ describe('runToddleDigest', () => {
       expect(announced).not.toContain(`Work ${firstPart[0].slice(1)} —`);
       expect(state.getToddleGradeFingerprints().size).toBe(many.length);
     });
+
+    it('says grades went out but were not saved, without calling it a read outage, when saving fails after a send', async () => {
+      baseline();
+      vi.spyOn(state, 'recordToddleGrades').mockImplementation(() => { throw new Error('disk I/O error'); });
+
+      const problems = await runToddleDigest(state, reader(async () => [overdue], FAR_EXPIRY, async () => [graded]), NOW);
+
+      expect(problems).toEqual(['Toddle grades sent but not saved']);
+      expect(texts()[1]).toMatch(/^📝 Toddle — Newly graded/);
+      expect(texts()[2]).toMatch(/grades went out, but I couldn't save that/);
+      expect(texts().some((t) => t.includes("Couldn't check Toddle grades"))).toBe(false);
+      expect(state.isToddleGradeReadFailing()).toBe(false);
+    });
+
+    it('reports a database failure after a good read to the health check only, not as a read outage', async () => {
+      vi.spyOn(state, 'baselineToddleGrades').mockImplementation(() => { throw new Error('database is locked'); });
+
+      const problems = await runToddleDigest(state, reader(async () => [overdue], FAR_EXPIRY, async () => [graded]), NOW);
+
+      expect(problems).toEqual(['Toddle grade check failed (state)']);
+      expect(texts()).toHaveLength(1);
+      expect(state.isToddleGradeReadFailing()).toBe(false);
+    });
+
+    it('gives the grade read three minutes by default', async () => {
+      baseline();
+      const timeout = vi.spyOn(AbortSignal, 'timeout');
+      const r = reader(async () => [overdue]);
+
+      await runToddleDigest(state, r, NOW);
+
+      const gradeSignal = r.readGrades.mock.calls[0][0];
+      const index = timeout.mock.results.findIndex((result) => result.value === gradeSignal);
+      expect(timeout.mock.calls[index]).toEqual([3 * 60 * 1000]);
+      timeout.mockRestore();
+    });
   });
 });
