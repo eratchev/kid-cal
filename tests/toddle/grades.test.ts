@@ -1,4 +1,9 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+
+vi.mock('../../src/config.js', () => ({ getConfig: () => ({ LOG_LEVEL: 'error' }) }));
+vi.mock('../../src/logger.js', () => ({
+  getLogger: () => ({ info: () => {}, debug: () => {}, warn: () => {}, error: () => {} }),
+}));
 import { buildGradeMessages, diffGrades, gradeFingerprint } from '../../src/toddle/grades.js';
 import { TELEGRAM_MAX_LENGTH } from '../../src/reminders/telegram.js';
 import type { ToddleGrade } from '../../src/types.js';
