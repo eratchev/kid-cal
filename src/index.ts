@@ -458,8 +458,7 @@ export async function runCycle(context: CycleContext): Promise<string[]> {
   // above should wait on it. It still runs after the replies above, so dismissals already apply.
   if (context.toddleReader) {
     try {
-      const toddleProblem = await runToddleDigest(stateManager, context.toddleReader);
-      if (toddleProblem) problems.push(toddleProblem);
+      problems.push(...await runToddleDigest(stateManager, context.toddleReader));
     } catch (error) {
       logger.error({ error }, 'Toddle digest step failed');
       problems.push('Toddle digest step failed');

@@ -672,7 +672,7 @@ describe('runCycle', () => {
     clearSkippedNonSchoolIds();
     mockProcessFeedback.mockResolvedValue(0);
     mockCheckAndSendReminders.mockResolvedValue(undefined);
-    mockRunToddleDigest.mockResolvedValue(null);
+    mockRunToddleDigest.mockResolvedValue([]);
   });
 
   it('runs the Toddle digest after replies, email and reminders', async () => {
@@ -680,7 +680,7 @@ describe('runCycle', () => {
     mockProcessFeedback.mockImplementation(async () => { order.push('feedback'); return 0; });
     const poller = makePoller({ fetchUnseen: vi.fn(async () => { order.push('email'); return []; }) });
     mockCheckAndSendReminders.mockImplementation(async () => { order.push('reminders'); });
-    mockRunToddleDigest.mockImplementation(async () => { order.push('toddle'); return null; });
+    mockRunToddleDigest.mockImplementation(async () => { order.push('toddle'); return []; });
 
     expect(await runCycle(makeContext({ poller }))).toEqual([]);
     expect(order).toEqual(['feedback', 'email', 'reminders', 'toddle']);
@@ -697,9 +697,9 @@ describe('runCycle', () => {
     expect(problems).toEqual(['Toddle digest step failed']);
   });
 
-  it('passes a failed digest run through as a health-check problem', async () => {
-    mockRunToddleDigest.mockResolvedValue('Toddle digest failed (auth)');
-    expect(await runCycle(makeContext())).toEqual(['Toddle digest failed (auth)']);
+  it('passes every Toddle problem through to the health check', async () => {
+    mockRunToddleDigest.mockResolvedValue(['Toddle digest failed (send_failed)', 'Toddle grade check failed (network)']);
+    expect(await runCycle(makeContext())).toEqual(['Toddle digest failed (send_failed)', 'Toddle grade check failed (network)']);
   });
 
   it('skips the Toddle step entirely when it is not enabled', async () => {
