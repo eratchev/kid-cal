@@ -14,14 +14,15 @@ const mockPino = vi.fn().mockReturnValue({
   level: 'warn',
 });
 
-const mockErrSerializer = vi.fn();
+vi.mock('pino', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('pino')>();
+  return {
+    default: (...args: unknown[]) => mockPino(...args),
+    stdSerializers: actual.stdSerializers,
+  };
+});
 
-vi.mock('pino', () => ({
-  default: (...args: unknown[]) => mockPino(...args),
-  stdSerializers: { err: (...args: unknown[]) => mockErrSerializer(...args) },
-}));
-
-import { getLogger } from '../src/logger.js';
+import { getLogger, serializeError } from '../src/logger.js';
 
 describe('getLogger', () => {
   beforeEach(() => {
@@ -36,22 +37,66 @@ describe('getLogger', () => {
     }));
   });
 
-  it('serializes Error objects logged under the `error` key', async () => {
+  it('serializes values logged under the `error` key with serializeError', async () => {
     vi.resetModules();
-    const { getLogger: freshGetLogger } = await import('../src/logger.js');
-    freshGetLogger();
+    const fresh = await import('../src/logger.js');
+    fresh.getLogger();
 
     const options = mockPino.mock.calls[0][0] as {
       serializers: Record<string, (value: unknown) => unknown>;
     };
-    const err = new Error('boom');
-    options.serializers.error(err);
-    expect(mockErrSerializer).toHaveBeenCalledWith(err);
+    expect(options.serializers.error).toBe(fresh.serializeError);
   });
 
   it('caches on subsequent calls', () => {
     const first = getLogger();
     const second = getLogger();
     expect(first).toBe(second);
+  });
+});
+
+describe('serializeError', () => {
+  it('keeps type, message and stack of a plain Error', () => {
+    const result = serializeError(new Error('boom')) as Record<string, unknown>;
+    expect(result.type).toBe('Error');
+    expect(result.message).toBe('boom');
+    expect(result.stack).toContain('boom');
+  });
+
+  it('keeps own enumerable properties such as an error code', () => {
+    const err = Object.assign(new Error('refused'), { code: 'ECONNREFUSED', status: 503 });
+    const result = serializeError(err) as Record<string, unknown>;
+    expect(result.code).toBe('ECONNREFUSED');
+    expect(result.status).toBe(503);
+  });
+
+  it('drops inherited enumerable constants from a DOMException timeout', () => {
+    const err = new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+    const result = serializeError(err) as Record<string, unknown>;
+    expect(result).toMatchObject({
+      type: 'DOMException',
+      name: 'TimeoutError',
+      message: 'The operation was aborted due to timeout',
+      code: 23,
+    });
+    expect(result).not.toHaveProperty('INDEX_SIZE_ERR');
+    expect(result).not.toHaveProperty('TIMEOUT_ERR');
+  });
+
+  it('folds the cause into the message without leaking its constants', () => {
+    const cause = new DOMException('timed out', 'TimeoutError');
+    const result = serializeError(new Error('fetch failed', { cause })) as Record<string, unknown>;
+    expect(result.message).toBe('fetch failed: timed out');
+    expect(Object.keys(result).sort()).toEqual(['message', 'stack', 'type']);
+  });
+
+  it('serializes error-like objects that are not Error instances', () => {
+    const result = serializeError({ message: 'rejected', code: 'E_REMOTE' }) as Record<string, unknown>;
+    expect(result).toMatchObject({ type: 'Object', message: 'rejected', code: 'E_REMOTE' });
+  });
+
+  it('passes non-Error values through unchanged', () => {
+    expect(serializeError('just a string')).toBe('just a string');
+    expect(serializeError(undefined)).toBeUndefined();
   });
 });
