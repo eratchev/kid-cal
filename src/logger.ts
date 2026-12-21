@@ -1,6 +1,24 @@
 import pino, { stdSerializers } from 'pino';
 import { getConfig } from './config.js';
 
+// Fields pino's err serializer derives itself, plus `name` and `code`, which some
+// errors (DOMException) only expose as inherited getters.
+const KEPT_FIELDS = new Set(['type', 'message', 'stack', 'aggregateErrors', 'name', 'code']);
+
+/**
+ * pino's err serializer copies every key `for...in` finds, inherited ones included,
+ * so a DOMException (e.g. a fetch timeout) drags in its ~25 legacy constants
+ * (INDEX_SIZE_ERR, ...). Keep the derived fields and the error's own properties only.
+ */
+export function serializeError(value: unknown): unknown {
+  if (!(value instanceof Error)) return value;
+  const serialized = stdSerializers.err(value) as unknown as Record<string, unknown>;
+  for (const key of Object.keys(serialized)) {
+    if (!KEPT_FIELDS.has(key) && !Object.hasOwn(value, key)) delete serialized[key];
+  }
+  return serialized;
+}
+
 let _logger: pino.Logger | null = null;
 
 export function getLogger(): pino.Logger {
@@ -10,7 +28,7 @@ export function getLogger(): pino.Logger {
       level: config.LOG_LEVEL,
       // Call sites log errors as `{ error }`. pino only serializes the `err` key by default,
       // so without this a plain Error (no enumerable properties) is logged as `{}`.
-      serializers: { error: stdSerializers.err },
+      serializers: { error: serializeError },
       transport: {
         target: 'pino/file',
         options: { destination: 1 }, // stdout
