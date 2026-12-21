@@ -90,6 +90,11 @@ describe('serializeError', () => {
     expect(Object.keys(result).sort()).toEqual(['message', 'stack', 'type']);
   });
 
+  it('serializes error-like objects that are not Error instances', () => {
+    const result = serializeError({ message: 'rejected', code: 'E_REMOTE' }) as Record<string, unknown>;
+    expect(result).toMatchObject({ type: 'Object', message: 'rejected', code: 'E_REMOTE' });
+  });
+
   it('passes non-Error values through unchanged', () => {
     expect(serializeError('just a string')).toBe('just a string');
     expect(serializeError(undefined)).toBeUndefined();

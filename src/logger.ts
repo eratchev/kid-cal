@@ -11,12 +11,14 @@ const KEPT_FIELDS = new Set(['type', 'message', 'stack', 'aggregateErrors', 'nam
  * (INDEX_SIZE_ERR, ...). Keep the derived fields and the error's own properties only.
  */
 export function serializeError(value: unknown): unknown {
-  if (!(value instanceof Error)) return value;
-  const serialized = stdSerializers.err(value) as unknown as Record<string, unknown>;
-  for (const key of Object.keys(serialized)) {
-    if (!KEPT_FIELDS.has(key) && !Object.hasOwn(value, key)) delete serialized[key];
+  // pino returns non-error-like values (no string `message`) unchanged.
+  const serialized = stdSerializers.err(value as Error) as unknown;
+  if (serialized === value) return value;
+  const fields = serialized as Record<string, unknown>;
+  for (const key of Object.keys(fields)) {
+    if (!KEPT_FIELDS.has(key) && !Object.hasOwn(value as object, key)) delete fields[key];
   }
-  return serialized;
+  return fields;
 }
 
 let _logger: pino.Logger | null = null;
